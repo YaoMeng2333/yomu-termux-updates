@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 刚需体检版 v8.2（完整包含 v1-v8.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 三顽固根治版 v8.2.1（完整包含 v1-v8.2）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.2.0"
+YOMU_VERSION="8.2.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -184,7 +184,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 刚需体检版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 三顽固根治版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -218,7 +218,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 刚需体检版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 三顽固根治版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -451,6 +451,7 @@ root_repo_enabled=0
 mirror_order_file="$(mktemp)"; yomu_tmp_register "$mirror_order_file"
 mirror_index=0
 selected_mirror_name=""
+selected_mirror_root_url=""
 mirror_candidates() {
   command cat <<'MIRRORS'
 清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-x11
@@ -489,6 +490,7 @@ write_sources() {
     printf '# Yōmu v4 自动选源：%s\ndeb %s root stable\n' "$1" "$3" > "$apt_dir/sources.list.d/root.list"
   fi
   selected_mirror_name="$1"
+  selected_mirror_root_url="$3"
 }
 probe_mirrors() {
   : > "$mirror_order_file"
@@ -560,6 +562,24 @@ switch_next_mirror() {
   done
   return 1
 }
+# v8.2.1 dnsmasq 根治：dnsmasq 只在 termux root-packages（root-repo），主源永远
+# Unable to locate package，换镜像无用。自动启用 root-repo 并把 root 源指向当前镜像。
+ensure_root_repo() {
+  if [ "$root_repo_enabled" -eq 1 ] && [ -f "$apt_dir/sources.list.d/root.list" ]; then return 0; fi
+  warn_msg "该包位于 root-repo（不在主源），自动启用 root-repo……"
+  if ! pkg install -y "${apt_keep_opts[@]}" root-repo; then
+    warn_msg "root-repo 启用失败（报错见上），无法安装 root 源包。"
+    return 1
+  fi
+  root_repo_enabled=1
+  mkdir -p "$apt_dir/sources.list.d"
+  local root_url="${selected_mirror_root_url:-https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root}"
+  printf '# Yōmu v8.2.1 自动启用 root-repo：%s\ndeb %s root stable\n' "${selected_mirror_name:-清华TUNA}" "$root_url" > "$apt_dir/sources.list.d/root.list"
+  pkg update -y >/dev/null 2>&1 || warn_msg "root 源索引更新失败，继续尝试安装。"
+  ok_msg "root-repo 已启用（root 源：$root_url）。"
+  return 0
+}
+is_locate_failure() { grep -Eiq 'unable to locate package|no installation candidate' "$1"; }
 is_network_failure() {
   grep -Eiq '404|not found|unable to fetch some archives|failed to fetch|temporary failure|connection|timed out|timeout|network|unable to connect|could not resolve|name or service|502|503|504|429|hash sum mismatch|size mismatch|mirror|ssl|tls|certificate' "$1"
 }
@@ -637,7 +657,7 @@ print_version_report() {
 install_one_package() {
   # $1=包名 $2=分组。网络类换源重试；链接/postinst 类自动全量升级后重试一次；
   # 最终失败分类记录并跳过，绝不整停。
-  local package_name="$1" group_name="$2" network_attempts=0 log_file
+  local package_name="$1" group_name="$2" network_attempts=0 root_attempt_done=0 log_file
   log_file="$(mktemp)"
   while true; do
     if run_with_ritual "$log_file" "正在安装 $package_name" pkg install -y "${apt_keep_opts[@]}" "$package_name"; then
@@ -653,6 +673,16 @@ install_one_package() {
       warn_msg "$package_name 疑似动态库代差/postinst 链接失败：自动全量升级到同一代后重试。"
       full_upgrade_latest "修复 $package_name 链接失败"
       continue
+    fi
+    if is_locate_failure "$log_file" && [ "$root_attempt_done" -eq 0 ]; then
+      root_attempt_done=1
+      case "$package_name" in
+        dnsmasq|btop|tcpdump|tshark)
+          warn_msg "$package_name 主源无此包（root-repo 专属），启用 root-repo 后重试。"
+          if ensure_root_repo; then continue; fi
+          ;;
+        *) warn_msg "$package_name 当前源无此包，换源重试。" ;;
+      esac
     fi
     if is_network_failure "$log_file" && [ "$network_attempts" -lt 2 ]; then
       network_attempts=$((network_attempts + 1))
@@ -785,7 +815,17 @@ install_optional_group "本地 AI 轻量引擎" aichat tgpt espeak
 # ===== v4 真正上限审计补全：自托管/安卓开发/虚拟化/自动化/硬件（包名经官方列表核实）=====
 install_optional_group "自动化与服务管理" cronie termux-services runit
 # ===== v5 社区上限补全：服务器/NAS/硬核小众（bitcoin/boinc/alist/darkhttpd/croc 经官方包列表核实）=====
-install_optional_group "社区服务器与NAS" alist darkhttpd croc dnsmasq unbound
+install_optional_group "社区服务器与NAS" alist darkhttpd croc unbound
+# dnsmasq 在 root-repo 不在主源（v8.2.1 根治）：启用 root-repo 后单独装。
+# 无 root 可用范围：高端口（如 5353）本机/局域网 DNS 转发可用；绑 53 端口与
+# DHCP 广播需 root，路由器 DHCP 也发不了带端口的 DNS——去广告主力仍是 AdGuard 5353 方案。
+printf "${purple}✦ 社区服务器与NAS · dnsmasq（root-repo 专属包）${reset}\n"
+if ensure_root_repo; then
+  install_one_package dnsmasq "社区服务器与NAS（root-repo）" || true
+  ok_msg "dnsmasq 说明：无 root 只能绑高端口（如 5353）做 DNS 转发；53 端口/DHCP 需 root，去广告用「DNS去广告」AdGuard 5353。"
+else
+  record_failure "软件包" "dnsmasq" "root-repo 启用失败，dnsmasq 在 root 源不在主源" "运行「补回组件」自动启用 root-repo 重试"
+fi
 install_tier_group 2 "硬核小众层" bitcoin boinc boinctui
 install_optional_group "硬件与USB" libusb mesa mesa-vulkan-icd-freedreno vulkan-loader-generic virglrenderer pipewire
 install_tier_group 2 "自托管服务层" nginx apache2 caddy gitea gogs kubo tor samba bftpd unfs3
@@ -849,48 +889,65 @@ else
 fi
 
 
-# v8.0.1 Debian 多源下载：官方直连→aria2/curl 断点续传+SHA256 校验→手动解包兜底，真实报错透传
+# v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
+# （上游 README 明示），大陆直连必挂。改走大陆 lxc-images 镜像的 Debian trixie
+# arm64 rootfs（清华 TUNA 主、南大 NJU 备，SHA256SUMS 校验），官方 GitHub 兜底。
 install_debian_rootfs() {
   local log_file; log_file="$(mktemp)"
-  if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
-  command cat "$log_file"
-  echo "⚠ 官方直连失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)），改走断点续传多源重试……"
-  local plugin="$PREFIX/etc/proot-distro/debian.sh" url='' sha=''
-  [ -f "$plugin" ] && url="$(grep -oE 'https://[^"'"'"' ]*debian[^"'"'"' ]*\.tar\.[a-z]+' "$plugin" | head -n 1)"
-  [ -f "$plugin" ] && sha="$(grep -oE '[0-9a-f]{64}' "$plugin" | head -n 1)"
-  if [ -z "$url" ]; then echo "✗ 未能从 proot-distro 插件解析 Debian rootfs 地址：$plugin"; rm -f "$log_file"; return 1; fi
-  local cache_dir="$HOME/.cache/yomu-termux" cache="$HOME/.cache/yomu-termux/debian-rootfs.tar.xz"
+  local cache_dir="$HOME/.cache/yomu-termux"
   mkdir -p "$cache_dir"
-  local got=0 attempt
-  for attempt in 1 2 3; do
+  # 解析 lxc 镜像最新构建目录并下载校验；$1=镜像基址 $2=名称。成功打印缓存路径。
+  _yomu_lxc_debian() {
+    local base="$1" label="$2" listing latest url sha cache
+    listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+    latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
+    [ -n "$latest" ] || return 1
+    url="$base/$latest/rootfs.tar.xz"
+    sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+    [ -n "$sha" ] || return 1
+    cache="$cache_dir/debian-lxc-rootfs.tar.xz"
+    echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
     if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=3 -d "$cache_dir" -o debian-rootfs.tar.xz "$url" && got=1 && break
-    elif command -v curl >/dev/null 2>&1; then
-      curl -fL -C - --retry 3 --connect-timeout 10 -o "$cache" "$url" && got=1 && break
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
     else
-      wget -c -O "$cache" "$url" && got=1 && break
+      curl -fL -C - --retry 5 --connect-timeout 10 -o "$cache" "$url" >&2 || return 1
     fi
-    echo "⚠ rootfs 下载第 $attempt 次未完成，续传重试……"
-    sleep 3
-  done
-  if [ "$got" -ne 1 ] || [ ! -s "$cache" ]; then
-    echo "✗ Debian rootfs 下载失败（源：$url）。大陆直连 GitHub 不通时请开代理后重跑「补回组件」。"; rm -f "$log_file"; return 1
-  fi
-  if [ -n "$sha" ]; then
     if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-      echo "✗ Debian rootfs SHA-256 校验不符，已删除坏文件拒绝安装。"; rm -f "$cache" "$log_file"; return 1
+      echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
+      rm -f "$cache"; return 1
     fi
-    echo "✓ Debian rootfs SHA-256 校验通过。"
+    echo "✓ $label rootfs SHA-256 校验通过。" >&2
+    printf '%s\n' "$cache"
+  }
+  local cache='' strip_opt=0 src_label=''
+  if cache="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+    src_label='清华TUNA lxc镜像'
+  elif cache="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+    src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 大陆 lxc 镜像均失败，兜底官方 GitHub rootfs（大陆直连可能不通）……"
+    if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
+    command cat "$log_file"
+    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    rm -f "$log_file"; return 1
   fi
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$sha" proot-distro install debian > "$log_file" 2>&1; then
-    command cat "$log_file"; rm -f "$log_file"; return 0
+  # lxc rootfs 文件在包根目录（strip=0）；先 proot-distro 本地包，失败手动解包。
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 proot-distro install debian > "$log_file" 2>&1 \
+     && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
+    command cat "$log_file"; rm -f "$log_file"
+    echo "✓ Debian 已从 $src_label 安装。"
+    return 0
   fi
   command cat "$log_file"
-  echo "⚠ proot-distro 本地包安装未成功，手动解包兜底（已校验 SHA-256）……"
+  echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
   local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
-  mkdir -p "$dest"
-  if tar -xf "$cache" -C "$dest" --strip-components=1 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
-    echo "✓ Debian rootfs 手动解包完成。"; rm -f "$log_file"; return 0
+  rm -rf "$dest"; mkdir -p "$dest"
+  if tar -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+    # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
+    rm -f "$dest/etc/resolv.conf"
+    printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
+    echo "✓ Debian 手动解包完成（源：$src_label）。"
+    rm -f "$log_file"; return 0
   fi
   echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
@@ -908,7 +965,7 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
     ok_msg "Debian rootfs 已安装。"
     debian_ready=1
   else
-    record_failure "模块" "Debian" "Debian rootfs 多源下载/安装仍失败（真实报错见上方输出尾行）" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
+    record_failure "模块" "Debian" "Debian 三源（清华/南大 lxc 镜像+官方 GitHub）下载/安装失败，真实尾行见上方输出" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
     warn_msg "Debian 安装失败，已记录并跳过。"
     debian_ready=0
   fi
@@ -1072,8 +1129,10 @@ setup_sillytavern
 # Claude Code/Codex/Gemini CLI/opencode 需账号或境外网络，只给一键模块与说明，绝不预置密钥。
 if [ "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')" -ge 2097152 ] 2>/dev/null; then
 
-# v8.0.1 aider 根治：PyPI 版 aider-chat 要求 Python <3.13，Termux 系统 Python 3.14 直装必失败。
-# 路径：系统 Python<3.13 直装；否则在 proot Debian 内用 uv 指定 Python 3.12 隔离安装+包装命令。
+# v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
+# 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
+# 路径二（兜底）：Termux 原生 uv（官方 main 源有 uv 包）隔离——但 uv 托管的 CPython 是
+# glibc 版、原生 Bionic 跑不了，兜底实际靠 uv 发现的系统解释器；两路都失败透传双路尾行。
 install_aider() {
   local log_file; log_file="$(mktemp)"
   local py_minor=99
@@ -1087,37 +1146,63 @@ install_aider() {
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat PyPI 版支持范围（<3.13），改走 proot Debian + uv 指定 Python 3.12 隔离安装……"
-  if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-    echo "✗ proot Debian 尚未安装，aider 隔离环境无处落地。先运行「补回组件」补 Debian，再重跑本模块。"
-    rm -f "$log_file"; return 1
-  fi
-  if proot-distro login debian -- bash -lc '
-    set -e
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq python3 python3-venv ca-certificates curl >/dev/null
-    [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
-    export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-    "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat
-    "$HOME/.local/bin/aider" --version
-  ' > "$log_file" 2>&1; then
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），双路径隔离安装……"
+  local debian_tail='' native_tail=''
+  # 路径一：Debian + uv Python 3.12
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
+    echo "✦ 路径一：proot Debian 内 uv 指定 Python 3.12……"
+    if proot-distro login debian -- bash -lc '
+      set -e
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq
+      apt-get install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
+      [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      export UV_PYTHON_INSTALL_MIRROR=https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download
+      "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat \
+        || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径一 Debian + Python 3.12），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
     command cat "$log_file"
-    mkdir -p "$HOME/.local/bin"
-    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
-    chmod +x "$HOME/.local/bin/aider"
-    echo "✓ aider 已隔离安装（Debian + Python 3.12），命令 aider 可用。"
-    rm -f "$log_file"; return 0
+    debian_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    echo "⚠ 路径一失败（尾行：$debian_tail），试路径二……"
+  else
+    debian_tail='proot Debian 尚未安装'
+    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试路径二……"
   fi
-  command cat "$log_file"
-  echo "✗ aider 隔离安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-220)）"
+  # 路径二：Termux 原生 uv（官方 main 源）隔离
+  echo "✦ 路径二：Termux 原生 uv 隔离……"
+  if ! command -v uv >/dev/null 2>&1; then
+    pkg install -y uv > "$log_file" 2>&1 || true
+  fi
+  if command -v uv >/dev/null 2>&1; then
+    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
+       && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
+      command cat "$log_file"
+      echo "✓ aider 已隔离安装（路径二原生 uv + Python 3.12），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    native_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+  else
+    native_tail='原生 uv 安装失败'
+  fi
+  echo "✗ aider 双路径均失败。路径一（Debian）尾行：$debian_tail；路径二（原生 uv）尾行：$native_tail"
+  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
   rm -f "$log_file"; return 1
 }
   section "最新前沿：aider 编程代理（Python 版本适配隔离安装）"
   if install_aider; then
     ok_msg "aider 编程代理已升级/安装到最新（模型密钥用户自填，本地 Ollama 亦可对接）。"
   else
-    record_failure "模块" "编程代理aider" "aider 安装失败（PyPI 版需 Python<3.13，系统 3.14 走 Debian+uv 3.12 隔离；真实报错见上方尾行）" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试"
+    record_failure "模块" "编程代理aider" "aider 双路径（Debian+uv 3.12 / 原生 uv）均失败，双路尾行见上方输出" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试"
     warn_msg "aider 升级失败，已记录到失败清单，主体不受影响。"
   fi
 else
@@ -2716,7 +2801,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.2.0'
+YOMU_TERMUX_VERSION='8.2.1'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -5147,48 +5232,65 @@ cat > "$config_dir/安装Debian简体中文.sh" <<'EOF_DEBIAN'
 set -u
 command -v proot-distro >/dev/null 2>&1 || pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 
-# v8.0.1 Debian 多源下载：官方直连→aria2/curl 断点续传+SHA256 校验→手动解包兜底，真实报错透传
+# v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
+# （上游 README 明示），大陆直连必挂。改走大陆 lxc-images 镜像的 Debian trixie
+# arm64 rootfs（清华 TUNA 主、南大 NJU 备，SHA256SUMS 校验），官方 GitHub 兜底。
 install_debian_rootfs() {
   local log_file; log_file="$(mktemp)"
-  if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
-  command cat "$log_file"
-  echo "⚠ 官方直连失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)），改走断点续传多源重试……"
-  local plugin="$PREFIX/etc/proot-distro/debian.sh" url='' sha=''
-  [ -f "$plugin" ] && url="$(grep -oE 'https://[^"'"'"' ]*debian[^"'"'"' ]*\.tar\.[a-z]+' "$plugin" | head -n 1)"
-  [ -f "$plugin" ] && sha="$(grep -oE '[0-9a-f]{64}' "$plugin" | head -n 1)"
-  if [ -z "$url" ]; then echo "✗ 未能从 proot-distro 插件解析 Debian rootfs 地址：$plugin"; rm -f "$log_file"; return 1; fi
-  local cache_dir="$HOME/.cache/yomu-termux" cache="$HOME/.cache/yomu-termux/debian-rootfs.tar.xz"
+  local cache_dir="$HOME/.cache/yomu-termux"
   mkdir -p "$cache_dir"
-  local got=0 attempt
-  for attempt in 1 2 3; do
+  # 解析 lxc 镜像最新构建目录并下载校验；$1=镜像基址 $2=名称。成功打印缓存路径。
+  _yomu_lxc_debian() {
+    local base="$1" label="$2" listing latest url sha cache
+    listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+    latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
+    [ -n "$latest" ] || return 1
+    url="$base/$latest/rootfs.tar.xz"
+    sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+    [ -n "$sha" ] || return 1
+    cache="$cache_dir/debian-lxc-rootfs.tar.xz"
+    echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
     if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=3 -d "$cache_dir" -o debian-rootfs.tar.xz "$url" && got=1 && break
-    elif command -v curl >/dev/null 2>&1; then
-      curl -fL -C - --retry 3 --connect-timeout 10 -o "$cache" "$url" && got=1 && break
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
     else
-      wget -c -O "$cache" "$url" && got=1 && break
+      curl -fL -C - --retry 5 --connect-timeout 10 -o "$cache" "$url" >&2 || return 1
     fi
-    echo "⚠ rootfs 下载第 $attempt 次未完成，续传重试……"
-    sleep 3
-  done
-  if [ "$got" -ne 1 ] || [ ! -s "$cache" ]; then
-    echo "✗ Debian rootfs 下载失败（源：$url）。大陆直连 GitHub 不通时请开代理后重跑「补回组件」。"; rm -f "$log_file"; return 1
-  fi
-  if [ -n "$sha" ]; then
     if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-      echo "✗ Debian rootfs SHA-256 校验不符，已删除坏文件拒绝安装。"; rm -f "$cache" "$log_file"; return 1
+      echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
+      rm -f "$cache"; return 1
     fi
-    echo "✓ Debian rootfs SHA-256 校验通过。"
+    echo "✓ $label rootfs SHA-256 校验通过。" >&2
+    printf '%s\n' "$cache"
+  }
+  local cache='' strip_opt=0 src_label=''
+  if cache="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+    src_label='清华TUNA lxc镜像'
+  elif cache="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+    src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 大陆 lxc 镜像均失败，兜底官方 GitHub rootfs（大陆直连可能不通）……"
+    if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
+    command cat "$log_file"
+    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    rm -f "$log_file"; return 1
   fi
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$sha" proot-distro install debian > "$log_file" 2>&1; then
-    command cat "$log_file"; rm -f "$log_file"; return 0
+  # lxc rootfs 文件在包根目录（strip=0）；先 proot-distro 本地包，失败手动解包。
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 proot-distro install debian > "$log_file" 2>&1 \
+     && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
+    command cat "$log_file"; rm -f "$log_file"
+    echo "✓ Debian 已从 $src_label 安装。"
+    return 0
   fi
   command cat "$log_file"
-  echo "⚠ proot-distro 本地包安装未成功，手动解包兜底（已校验 SHA-256）……"
+  echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
   local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
-  mkdir -p "$dest"
-  if tar -xf "$cache" -C "$dest" --strip-components=1 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
-    echo "✓ Debian rootfs 手动解包完成。"; rm -f "$log_file"; return 0
+  rm -rf "$dest"; mkdir -p "$dest"
+  if tar -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+    # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
+    rm -f "$dest/etc/resolv.conf"
+    printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
+    echo "✓ Debian 手动解包完成（源：$src_label）。"
+    rm -f "$log_file"; return 0
   fi
   echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
@@ -5254,6 +5356,16 @@ while IFS='|' read -r status kind name reason next_step; do
           pkg update -y >/dev/null 2>&1 || true
           ;;
       esac
+      # v8.2.1：dnsmasq 等只在 root-repo，主源换镜像永远 locate 不到，先启用 root 源
+      case "$name" in
+        dnsmasq|btop|tcpdump|tshark)
+          echo "✦ $name 在 root-repo（不在主源），启用 root-repo 并指向清华 root 源……"
+          pkg install -y "${apt_opts[@]}" root-repo >/dev/null 2>&1 || true
+          mkdir -p "$PREFIX/etc/apt/sources.list.d"
+          printf '# Yōmu 补回 root 源\ndeb https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root root stable\n' > "$PREFIX/etc/apt/sources.list.d/root.list"
+          pkg update -y >/dev/null 2>&1 || true
+          ;;
+      esac
       case "$name" in
         ppsspp|scummvm|retroarch|mesa-zink|virglrenderer-android|winetricks|boxedwine|code-server|python-polars)
           pkg install -y "${apt_opts[@]}" tur-repo >/dev/null 2>&1 || true
@@ -5299,7 +5411,9 @@ while IFS='|' read -r status kind name reason next_step; do
     echo "✓ 已补回：$name"
   else
     remaining=$((remaining + 1))
-    printf '%s|%s|%s|%s|%s\n' "$status" "$kind" "$name" "补回重试仍未成功（原原因：$reason）" "$next_step" >> "$tmp_file"
+        clean_reason="$(printf '%s' "$reason" | sed -E 's/^(补回重试仍未成功（原原因：|补回未成功：)+//')"
+    while [ "${clean_reason%）}" != "$clean_reason" ]; do clean_reason="${clean_reason%）}"; done
+    printf '%s|%s|%s|%s|%s\n' "$status" "$kind" "$name" "补回未成功：$clean_reason" "$next_step" >> "$tmp_file"
     echo "⚠ 仍未补回，已保留在清单：$name"
   fi
 done < "$failure_file"
@@ -5607,8 +5721,10 @@ cat > "$config_dir/安装编程代理.sh" <<'EOF_AGENT'
 set -u
 fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
 
-# v8.0.1 aider 根治：PyPI 版 aider-chat 要求 Python <3.13，Termux 系统 Python 3.14 直装必失败。
-# 路径：系统 Python<3.13 直装；否则在 proot Debian 内用 uv 指定 Python 3.12 隔离安装+包装命令。
+# v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
+# 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
+# 路径二（兜底）：Termux 原生 uv（官方 main 源有 uv 包）隔离——但 uv 托管的 CPython 是
+# glibc 版、原生 Bionic 跑不了，兜底实际靠 uv 发现的系统解释器；两路都失败透传双路尾行。
 install_aider() {
   local log_file; log_file="$(mktemp)"
   local py_minor=99
@@ -5622,30 +5738,56 @@ install_aider() {
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat PyPI 版支持范围（<3.13），改走 proot Debian + uv 指定 Python 3.12 隔离安装……"
-  if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-    echo "✗ proot Debian 尚未安装，aider 隔离环境无处落地。先运行「补回组件」补 Debian，再重跑本模块。"
-    rm -f "$log_file"; return 1
-  fi
-  if proot-distro login debian -- bash -lc '
-    set -e
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq python3 python3-venv ca-certificates curl >/dev/null
-    [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
-    export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-    "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat
-    "$HOME/.local/bin/aider" --version
-  ' > "$log_file" 2>&1; then
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），双路径隔离安装……"
+  local debian_tail='' native_tail=''
+  # 路径一：Debian + uv Python 3.12
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
+    echo "✦ 路径一：proot Debian 内 uv 指定 Python 3.12……"
+    if proot-distro login debian -- bash -lc '
+      set -e
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -qq
+      apt-get install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
+      [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      export UV_PYTHON_INSTALL_MIRROR=https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download
+      "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat \
+        || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径一 Debian + Python 3.12），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
     command cat "$log_file"
-    mkdir -p "$HOME/.local/bin"
-    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
-    chmod +x "$HOME/.local/bin/aider"
-    echo "✓ aider 已隔离安装（Debian + Python 3.12），命令 aider 可用。"
-    rm -f "$log_file"; return 0
+    debian_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    echo "⚠ 路径一失败（尾行：$debian_tail），试路径二……"
+  else
+    debian_tail='proot Debian 尚未安装'
+    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试路径二……"
   fi
-  command cat "$log_file"
-  echo "✗ aider 隔离安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-220)）"
+  # 路径二：Termux 原生 uv（官方 main 源）隔离
+  echo "✦ 路径二：Termux 原生 uv 隔离……"
+  if ! command -v uv >/dev/null 2>&1; then
+    pkg install -y uv > "$log_file" 2>&1 || true
+  fi
+  if command -v uv >/dev/null 2>&1; then
+    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
+       && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
+      command cat "$log_file"
+      echo "✓ aider 已隔离安装（路径二原生 uv + Python 3.12），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    native_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+  else
+    native_tail='原生 uv 安装失败'
+  fi
+  echo "✗ aider 双路径均失败。路径一（Debian）尾行：$debian_tail；路径二（原生 uv）尾行：$native_tail"
+  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
   rm -f "$log_file"; return 1
 }
 
@@ -5815,7 +5957,7 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：刚需体检版 v8.2 主安装器（完整包含 v8.1，版本 8.2.0）
+- `yomu-termux-install.sh`：三顽固根治版 v8.2.1 主安装器（完整包含 v8.2，版本 8.2.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
@@ -5830,6 +5972,12 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
   断点续传多源+SHA-256 校验+手动解包兜底；aider 因 PyPI 版要求 Python<3.13，
   系统 Python 3.14 改走 proot Debian + uv 指定 Python 3.12 隔离安装。
 - 失败清单透传真实报错尾行，不再只有笼统原因。
+
+## v8.2.1 三顽固根治版（dnsmasq / Debian / aider）
+- dnsmasq 只在 root-repo 不在主源（换镜像永远 Unable to locate）：安装/补回自动启用 root-repo 并指向当前镜像 root 源；无 root 只能绑高端口（如 5353）转发，53/DHCP 需 root，去广告主力仍是 AdGuard 5353。
+- Debian rootfs 改走大陆 lxc-images 镜像（清华 TUNA 主、南大 NJU 备，SHA256SUMS 校验，约 90MB），官方 GitHub 兜底；proot-distro 官方无 rootfs 镜像、大陆直连 GitHub 是旧失败根因。
+- aider 双路径：Debian 内 uv Python 3.12 为主，Termux 原生 uv（官方 main 源）兜底，两路失败透传双路尾行；uv 托管 CPython 是 glibc 版、原生 Bionic 跑不了已诚实标注。
+- 失败清单去嵌套套娃，单层原因+真实尾行+下一步。
 
 ## v8.2.0 刚需体检版（社区刚需共识补齐 + 底层核查）
 - 「刚需体检」一键全检：存储权限/保活/备份/SSH/剪贴板/通知/tmux/空间/软件源/

@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.2.0 刚需体检版 / Essentials Checkup Edition · Latest
+## v8.2.1 三顽固根治版 / Three-Stubborn-Failures Edition · Latest
+
+dnsmasq 查实只在 root-repo 不在主源：安装/补回自动启用 root-repo（无 root 高端口可用，53/DHCP 需 root）。Debian 改走大陆 lxc-images 镜像 rootfs（清华主、南大备，SHA256SUMS 校验），官方 GitHub 兜底。aider 双路径（Debian+uv 3.12 主、原生 uv 兜底，双路尾行透传）。失败清单去嵌套。dnsmasq verified root-repo-only with auto-enable; Debian via mainland lxc-images mirrors with checksum verification; aider dual-path with honest glibc/Bionic labeling; failure list de-nested.
+
+## v8.2.0 刚需体检版 / Essentials Checkup Edition
 
 社区刚需共识补齐：「刚需体检」一键全检（存储/保活/备份/SSH/剪贴板/通知/tmux/空间/源/OTA/API 权限逐项/Boot/Widget/附加应用，✓/⚠/✗+修复命令，手动授权诚实引导不假装）+ 存储授权/后台保活（phantom 子进程限制中文说明）/完整备份恢复/SSH体检/密钥登录/文件互传/孤儿包清理/空间监控/故障自救/安全体检/刚需菜单。底层核查修复：并发锁防双开、Ctrl+C 信号清理、临时文件注册清理、.zshrc 写后校验回滚、OTA .part 原子改名、日志备份轮转、权限 700。Community-consensus essentials: one-command checkup with honest manual-grant guidance, storage/keep-alive/full-backup/SSH/file-transfer/orphan-cleanup/space-monitor/rescue/security commands, plus underlayer fixes (concurrency lock, signal cleanup, temp registry, config syntax rollback, atomic OTA download, log rotation).
 
