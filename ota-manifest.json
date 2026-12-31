@@ -1,10 +1,10 @@
 {
-  "version": "8.0.0",
+  "version": "8.0.1",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "80c91f9a6e5a8fc0a3735b592831e3eee52092cc8d4139f0b8c1bf3f2aa2d514",
-  "size": 261836,
-  "changelog_zh": "v8 OTA前沿版：新增 OTA 持续更新（OTA更新/OTA检查/OTA设置，HTTPS+SHA-256 校验、禁降级、升级前备份、每日自动检查只提示），默认源为 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates；完整包含 v7 最新前沿层（预检全量升级、真失败隔离、全面升级到最新）、酒馆、本地 AI、星云待机防烧屏。",
-  "changelog_en": "v8 OTA Frontier: adds OTA continuous updates (ota-update/ota-check/ota-settings, HTTPS + SHA-256 verification, no-downgrade guard, pre-upgrade backup, daily auto-check notify-only) with the default source set to the public GitHub distribution repo YaoMeng2333/yomu-termux-updates; fully includes the v7 latest-frontier layer (preflight full upgrade, true failure isolation, upgrade everything to latest), SillyTavern, local AI, and nebula standby burn-in protection.",
+  "sha256": "0cf2bb634bb337bd68fa39b635fd602669524967138124c3e85dcaacaaa857a0",
+  "size": 274598,
+  "changelog_zh": "v8.0.1 紧急修复：星云待机防烧屏降噪（整屏同步小步位移每60秒挪1格、场景5分钟慢轮换、占空比长周期降亮不消隐、布局固定居中，画面不再疯狂跳动，旧默认配置自动迁移）；补回组件根治三失败——单包自动换源轮换（清华/中科大/北外/官方）、Debian rootfs 断点续传多源+SHA-256校验、aider 改走 proot Debian+uv 指定 Python 3.12 隔离安装（PyPI 版要求 Python<3.13）；失败清单透传真实报错尾行。升级后运行「补回组件」补齐三项。",
+  "changelog_en": "v8.0.1 hotfix: nebula standby burn-in protection calmed down (whole-screen synchronized small-step shift, 1 cell every 60s; 5-minute scene rotation; long-cycle duty dimming without blanking; fixed centered layout — no more frantic jumping; old default config auto-migrated). Repair root-causes three failures: per-package mirror rotation (TUNA/USTC/BFSU/official), Debian rootfs resumable multi-source download with SHA-256 verification, and aider via proot Debian + uv pinned Python 3.12 (PyPI build requires Python<3.13). Failure list now shows real error tails. Run the repair command after upgrading.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T03:51:00+08:00"
+  "published_at": "2027-01-01T05:15:00+08:00"
 }

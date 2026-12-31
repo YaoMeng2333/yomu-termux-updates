@@ -6,6 +6,10 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
+## v8.0.1 / Latest
+
+待机防烧屏降噪（小步慢位移、慢轮换、不消隐）+ 补回组件三失败根治（换源轮换 / Debian 断点续传 / aider Python 3.12 隔离）。Calmed standby burn-in protection + repair fixes for mirror rotation, Debian resumable download, and aider Python 3.12 isolation.
+
 ## 内容 / Contents
 
 - `yomu-termux-install.sh` — 星云终端安装器（简体中文仪式感、蓝紫星云主题、本地 AI、AI 酒馆、桌面全家桶、星云待机防烧屏、全面升级到最新、OTA 持续更新）/ The Nebula Terminal installer (Simplified-Chinese ritual UI, blue-purple nebula theme, local AI, SillyTavern, desktop family, nebula standby with burn-in protection, upgrade-everything-to-latest, OTA continuous updates)

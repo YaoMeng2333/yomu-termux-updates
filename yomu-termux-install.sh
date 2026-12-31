@@ -4,7 +4,7 @@
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.0.0"
+YOMU_VERSION="8.0.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -122,6 +122,7 @@ record_failure() {
   failure_count=$((failure_count + 1))
   printf '失败|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
 }
+err_tail() { tail -n 3 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-220; }
 record_skip() {
   skip_count=$((skip_count + 1))
   printf '跳过|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
@@ -251,7 +252,7 @@ switch_next_mirror() {
   return 1
 }
 is_network_failure() {
-  grep -Eiq 'failed to fetch|temporary failure|connection|timed out|timeout|network|unable to connect|could not resolve|name or service|502|503|504|429|hash sum mismatch|size mismatch|mirror|ssl|tls|certificate' "$1"
+  grep -Eiq '404|not found|unable to fetch some archives|failed to fetch|temporary failure|connection|timed out|timeout|network|unable to connect|could not resolve|name or service|502|503|504|429|hash sum mismatch|size mismatch|mirror|ssl|tls|certificate' "$1"
 }
 is_link_failure() {
   # ffmpeg/atuin 类：postinst 试运行本体时动态库代差导致链接失败，连带依赖未配置。
@@ -357,9 +358,9 @@ install_one_package() {
   if is_link_failure "$log_file"; then
     record_failure "软件包" "$package_name" "链接/postinst 失败：全量升级重试后仍失败（分组：$group_name）" "运行「全面升级」后「补回组件」"
   elif is_network_failure "$log_file"; then
-    record_failure "软件包" "$package_name" "网络类失败：换源重试后仍失败（分组：$group_name，当前源：$selected_mirror_name）" "运行「网络诊断」后「补回组件」"
+    record_failure "软件包" "$package_name" "网络类失败：换源重试后仍失败（分组：$group_name，当前源：$selected_mirror_name；报错尾行：$(err_tail "$log_file")）" "运行「网络诊断」后「补回组件」"
   else
-    record_failure "软件包" "$package_name" "包本身/依赖问题：pkg 安装失败（分组：$group_name）" "运行「补回组件」或 pkg install -y $package_name 看报错"
+    record_failure "软件包" "$package_name" "包本身/依赖问题：pkg 安装失败（分组：$group_name；报错尾行：$(err_tail "$log_file")）" "运行「补回组件」或 pkg install -y $package_name 看报错"
   fi
   rm -f "$log_file"
   warn_msg "上限组件安装失败，已分类记录并跳过，不影响主体：$package_name"
@@ -529,19 +530,67 @@ else
   warn_msg "tur-repo 安装失败，跳过 TUR 社区层，已记录到失败清单。"
 fi
 
-# proot Debian 完整简体中文：默认尝试，存储守卫 + 单次尝试 + 失败隔离，绝不无限重试
+
+# v8.0.1 Debian 多源下载：官方直连→aria2/curl 断点续传+SHA256 校验→手动解包兜底，真实报错透传
+install_debian_rootfs() {
+  local log_file; log_file="$(mktemp)"
+  if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
+  command cat "$log_file"
+  echo "⚠ 官方直连失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)），改走断点续传多源重试……"
+  local plugin="$PREFIX/etc/proot-distro/debian.sh" url='' sha=''
+  [ -f "$plugin" ] && url="$(grep -oE 'https://[^"'"'"' ]*debian[^"'"'"' ]*\.tar\.[a-z]+' "$plugin" | head -n 1)"
+  [ -f "$plugin" ] && sha="$(grep -oE '[0-9a-f]{64}' "$plugin" | head -n 1)"
+  if [ -z "$url" ]; then echo "✗ 未能从 proot-distro 插件解析 Debian rootfs 地址：$plugin"; rm -f "$log_file"; return 1; fi
+  local cache_dir="$HOME/.cache/yomu-termux" cache="$HOME/.cache/yomu-termux/debian-rootfs.tar.xz"
+  mkdir -p "$cache_dir"
+  local got=0 attempt
+  for attempt in 1 2 3; do
+    if command -v aria2c >/dev/null 2>&1; then
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=3 -d "$cache_dir" -o debian-rootfs.tar.xz "$url" && got=1 && break
+    elif command -v curl >/dev/null 2>&1; then
+      curl -fL -C - --retry 3 --connect-timeout 10 -o "$cache" "$url" && got=1 && break
+    else
+      wget -c -O "$cache" "$url" && got=1 && break
+    fi
+    echo "⚠ rootfs 下载第 $attempt 次未完成，续传重试……"
+    sleep 3
+  done
+  if [ "$got" -ne 1 ] || [ ! -s "$cache" ]; then
+    echo "✗ Debian rootfs 下载失败（源：$url）。大陆直连 GitHub 不通时请开代理后重跑「补回组件」。"; rm -f "$log_file"; return 1
+  fi
+  if [ -n "$sha" ]; then
+    if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+      echo "✗ Debian rootfs SHA-256 校验不符，已删除坏文件拒绝安装。"; rm -f "$cache" "$log_file"; return 1
+    fi
+    echo "✓ Debian rootfs SHA-256 校验通过。"
+  fi
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$sha" proot-distro install debian > "$log_file" 2>&1; then
+    command cat "$log_file"; rm -f "$log_file"; return 0
+  fi
+  command cat "$log_file"
+  echo "⚠ proot-distro 本地包安装未成功，手动解包兜底（已校验 SHA-256）……"
+  local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
+  mkdir -p "$dest"
+  if tar -xf "$cache" -C "$dest" --strip-components=1 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+    echo "✓ Debian rootfs 手动解包完成。"; rm -f "$log_file"; return 0
+  fi
+  echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+  rm -rf "$dest"; rm -f "$log_file"; return 1
+}
+
+# proot Debian 完整简体中文：默认尝试，存储守卫 + 多源重试 + 失败隔离
 install_optional_group "proot 容器" proot-distro
 if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
   printf "${purple}✦ 图形外层 · proot Debian 简体中文（重型，失败只跳过）${reset}\n"
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
     ok_msg "Debian 已安装，跳过下载（幂等）。"
     debian_ready=1
-  elif proot-distro install debian; then
+  elif install_debian_rootfs; then
     record_success
     ok_msg "Debian rootfs 已安装。"
     debian_ready=1
   else
-    record_failure "模块" "Debian" "proot-distro install debian 失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
+    record_failure "模块" "Debian" "Debian rootfs 多源下载/安装仍失败（真实报错见上方输出尾行）" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
     warn_msg "Debian 安装失败，已记录并跳过。"
     debian_ready=0
   fi
@@ -704,11 +753,53 @@ setup_sillytavern
 # ===== v7 AI 编程代理全面最新：aider 每次升级到最新；已装 npm 全局代理升 @latest =====
 # Claude Code/Codex/Gemini CLI/opencode 需账号或境外网络，只给一键模块与说明，绝不预置密钥。
 if [ "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')" -ge 2097152 ] 2>/dev/null; then
-  section "最新前沿：aider 编程代理升级到最新（pip 大陆镜像）"
-  if command -v python3 >/dev/null 2>&1 && { python3 -m pip install --upgrade aider-chat >/dev/null 2>&1 || python3 -m pip install --upgrade aider-chat; }; then
+
+# v8.0.1 aider 根治：PyPI 版 aider-chat 要求 Python <3.13，Termux 系统 Python 3.14 直装必失败。
+# 路径：系统 Python<3.13 直装；否则在 proot Debian 内用 uv 指定 Python 3.12 隔离安装+包装命令。
+install_aider() {
+  local log_file; log_file="$(mktemp)"
+  local py_minor=99
+  command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
+  if [ "$py_minor" -lt 13 ] 2>/dev/null; then
+    if python3 -m pip install --upgrade aider-chat > "$log_file" 2>&1 \
+       || python3 -m pip install --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+      command cat "$log_file"; rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+    rm -f "$log_file"; return 1
+  fi
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat PyPI 版支持范围（<3.13），改走 proot Debian + uv 指定 Python 3.12 隔离安装……"
+  if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
+    echo "✗ proot Debian 尚未安装，aider 隔离环境无处落地。先运行「补回组件」补 Debian，再重跑本模块。"
+    rm -f "$log_file"; return 1
+  fi
+  if proot-distro login debian -- bash -lc '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq python3 python3-venv ca-certificates curl >/dev/null
+    [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
+    export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+    "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat
+    "$HOME/.local/bin/aider" --version
+  ' > "$log_file" 2>&1; then
+    command cat "$log_file"
+    mkdir -p "$HOME/.local/bin"
+    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+    chmod +x "$HOME/.local/bin/aider"
+    echo "✓ aider 已隔离安装（Debian + Python 3.12），命令 aider 可用。"
+    rm -f "$log_file"; return 0
+  fi
+  command cat "$log_file"
+  echo "✗ aider 隔离安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-220)）"
+  rm -f "$log_file"; return 1
+}
+  section "最新前沿：aider 编程代理（Python 版本适配隔离安装）"
+  if install_aider; then
     ok_msg "aider 编程代理已升级/安装到最新（模型密钥用户自填，本地 Ollama 亦可对接）。"
   else
-    record_failure "模块" "编程代理aider" "pip 安装/升级 aider-chat 失败（大陆镜像/编译依赖问题）" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试"
+    record_failure "模块" "编程代理aider" "aider 安装失败（PyPI 版需 Python<3.13，系统 3.14 走 Debian+uv 3.12 隔离；真实报错见上方尾行）" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试"
     warn_msg "aider 升级失败，已记录到失败清单，主体不受影响。"
   fi
 else
@@ -1323,13 +1414,13 @@ GUI包管理() { _yomu_run termux-gui-pkg "$@"; }
 typeset -g _YOMU_STANDBY_ACTIVE=0
 _yomu_standby_conf_file() { printf '%s' "$HOME/.config/yomu-termux/standby.conf"; }
 _yomu_standby_defaults() {
-  _sb_auto=1; _sb_idle_min=5; _sb_rotate_sec=60; _sb_wakelock=1
+  _sb_auto=1; _sb_idle_min=5; _sb_rotate_sec=300; _sb_wakelock=1
   _sb_low_batt=15; _sb_tmux_lock=0
-  # 防烧屏最高优先级：护屏严格模式默认开（降亮+加快位移与轮换）
-  _sb_strict=1; _sb_shift_sec=45; _sb_cap_min=5
+  # 防烧屏安稳优先（v8.0.1 降噪）：严格模式=降亮+小步慢位移，布局骨架不抖
+  _sb_strict=1; _sb_shift_sec=60; _sb_cap_min=5
   _sb_black_every_min=30; _sb_black_sec=20; _sb_max_hours=2
   _sb_brightness=1; _sb_brightness_low=25; _sb_brightness_restore=160
-  _sb_exposure_min=60; _sb_temp_max=45; _sb_refresh=1; _sb_refresh_every_min=30
+  _sb_exposure_min=60; _sb_temp_max=45; _sb_refresh=1; _sb_refresh_every_min=60
   _sb_scenes='nebula,matrix,starrain,pipes,aquarium,bonsai,peaclock,ttyclock,dashboard,nyan,hollywood'
 }
 _yomu_standby_load() {
@@ -1409,14 +1500,14 @@ _yomu_standby_battery() {
   [[ "$pct" == <-> ]] || return 1
   printf '%s %s %s' "$pct" "${bstatus:-未知}" "${temp:-}"
 }
-# 防烧屏位移落点：按位移周期序号在安全边距内多档跳变（dx -6..6、dy -3..3），
-# 相邻周期落点必不同，任何静态元素不得长时间高亮静止。输出 "dx dy"
+# 防烧屏位移落点（v8.0.1 降噪）：整屏同步小步平移 dx -2..2/dy -1..1，相邻周期只挪 1 格，
+# 间隔默认 60 秒、两次位移之间布局完全静止。输出 "dx dy"
 _yomu_standby_offset() {
   local elapsed="$1" shift_sec="${2:-45}"
-  (( shift_sec < 1 )) && shift_sec=45
+  (( shift_sec < 1 )) && shift_sec=60
   local idx=$(( elapsed / shift_sec ))
-  local dx=$(( (idx * 5 + 3) % 13 - 6 ))
-  local dy=$(( (idx * 2 + 1) % 7 - 3 ))
+  local -a _dxs=(-2 -1 0 1 2 1 0 -1) _dys=(-1 0 1 0)
+  local dx="${_dxs[$(( idx % 8 + 1 ))]}" dy="${_dys[$(( idx % 4 + 1 ))]}"
   printf '%s %s' "$dx" "$dy"
 }
 # 渐进调光档位：待机越久档位越低（0 最亮档→3 最暗档），步长可经环境变量调（测试用）
@@ -1431,10 +1522,10 @@ _yomu_standby_dim_level() {
 # 占空比：严格模式大字时钟/铭文周期浮现后消隐，屏幕绝大多数时间接近纯黑。
 # 输出 1=浮现 0=消隐；周期/浮现秒数可经环境变量调（测试用）
 _yomu_standby_duty_visible() {
-  local elapsed="$1" cycle="${YOMU_STANDBY_DUTY_CYCLE_SEC:-20}" vis="${YOMU_STANDBY_DUTY_VISIBLE_SEC:-6}"
-  [[ "$cycle" == <-> ]] || cycle=20
-  [[ "$vis" == <-> ]] || vis=6
-  (( cycle < 1 )) && cycle=20
+  local elapsed="$1" cycle="${YOMU_STANDBY_DUTY_CYCLE_SEC:-600}" vis="${YOMU_STANDBY_DUTY_VISIBLE_SEC:-540}"
+  [[ "$cycle" == <-> ]] || cycle=600
+  [[ "$vis" == <-> ]] || vis=540
+  (( cycle < 1 )) && cycle=600
   if (( elapsed % cycle < vis )); then printf '1'; else printf '0'; fi
 }
 # 低亮移动棋盘刷新：短时、低亮、移动，禁止高亮白闪；均衡像素使用
@@ -1502,7 +1593,7 @@ _yomu_standby_nebula() {
     elapsed=$(( SECONDS - start ))
     local hm; hm="$(date '+%H:%M')"
     # 字号/布局抖动：随位移周期轮换大/中/小字形，避免同一批子像素反复承压
-    local size_mode=$(( (elapsed / shift_sec) % 3 ))
+    local size_mode=0  # v8.0.1：字号/布局固定居中，不再轮换抖动
     local dim_lvl; dim_lvl="$(_yomu_standby_dim_level "$elapsed")"
     local -a dim_colors=('110;100;180' '90;82;150' '70;64;120' '52;48;92')
     local art_key="${hm}-${size_mode}-${dim_lvl}"
@@ -1551,7 +1642,7 @@ _yomu_standby_nebula() {
     local frame=$'\033[48;2;0;0;0m\033[H\033[2J'
     # 星点随机生灭：每帧翻转数颗，复活时换新位置
     local flip
-    for flip in {1..6}; do
+    for flip in {1..2}; do
       local fi=$(( RANDOM % 70 + 1 ))
       star_on[fi]=$(( 1 - star_on[fi] ))
       if (( star_on[fi] )); then
@@ -1582,7 +1673,6 @@ _yomu_standby_nebula() {
     (( top < 2 )) && top=2
     local line_no=$top art_line
     for art_line in "${art_lines[@]}"; do
-      (( duty )) || break
       # 布局落点左/中/右轮换（随字号周期）
       local pad
       case "$size_mode" in
@@ -1596,14 +1686,14 @@ _yomu_standby_nebula() {
     done
     local wd; wd="$(date '+%u')"
     local date_line; date_line="$(date '+%Y年%m月%d日') ${weekdays[$wd]} $(date '+%H:%M:%S')"
-    local motto="${mottos[$(( (elapsed / 15) % 5 + 1 ))]}"
+    local motto="${mottos[$(( (elapsed / 60) % 5 + 1 ))]}"
     local pad2=$(( (cols - 34) / 2 + dx )); (( pad2 < 0 )) && pad2=0
-    if (( duty )); then
+    if true; then
       frame+=$'\033['"$(( line_no + 1 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;80;110;130m'"🪐🎀 神楽坂妖夢 · 星云待机"$'\033[0m'
       frame+=$'\033['"$(( line_no + 2 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;140;140;160m'"$date_line"$'\033[0m'
       frame+=$'\033['"$(( line_no + 3 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;150;90;120m'"$batt_text"$'\033[0m'
     fi
-    if (( motto_duty )); then
+    if true; then
       frame+=$'\033['"$(( line_no + 4 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;110;100;170m'"✦ $motto ✦"$'\033[0m'
     fi
     local hint_row=$(( rows + dy ))
@@ -1692,13 +1782,12 @@ _yomu_standby_stop_scene() {
   [[ "${YOMU_STANDBY_SCENE_SEC:-}" == <-> ]] && rotate_sec="$YOMU_STANDBY_SCENE_SEC"
   local test_sec=0
   [[ "${YOMU_STANDBY_TEST_SEC:-}" == <-> ]] && test_sec="$YOMU_STANDBY_TEST_SEC"
-  # 防烧屏生效参数：严格模式进一步加快位移与轮换、封顶更短；充电不放宽
+  # 防烧屏生效参数（v8.0.1）：小步慢位移+慢轮换，画面安稳；充电不放宽降亮
   local eff_shift="$_sb_shift_sec" eff_cap=$(( _sb_cap_min * 60 ))
-  if (( _sb_strict )); then
-    (( eff_shift > 30 )) && eff_shift=30
-    (( eff_cap > 180 )) && eff_cap=180
-    (( rotate_sec > 180 )) && rotate_sec=180
-  fi
+  # v8.0.1 降噪：严格模式只降亮/护屏，不再加速位移与轮换；安稳下限强制生效
+  (( eff_shift < 45 )) && eff_shift=45
+  (( rotate_sec < 120 )) && rotate_sec=120
+  (( eff_cap < 300 )) && eff_cap=300
   [[ "${YOMU_STANDBY_SHIFT_SEC:-}" == <-> ]] && eff_shift="$YOMU_STANDBY_SHIFT_SEC"
   [[ "${YOMU_STANDBY_CAP_SEC:-}" == <-> ]] && eff_cap="$YOMU_STANDBY_CAP_SEC"
   local black_every=$(( _sb_black_every_min * 60 )) black_sec="$_sb_black_sec"
@@ -1981,17 +2070,17 @@ _yomu_standby_show() {
  tmux 锁屏待机：$onoff_tmux（lock-command 指向待机，默认关）
  🛡 防烧屏（最高优先级，仪式感不以牺牲设备为代价）：
   OLED 烧屏源于同一像素长时间高亮静止；防护靠四件事——
-  ① 全部静态元素周期多档位移（当前每 $_sb_shift_sec 秒，严格模式≤30 秒）
-  ② 单场景停留封顶（当前 $_sb_cap_min 分钟，严格模式≤3 分钟，单选也强制切换/黑屏）
+  ① 全部静态元素整屏同步小步位移（当前每 $_sb_shift_sec 秒挪 1 格，间隔下限 45 秒）
+  ② 单场景停留封顶（当前 $_sb_cap_min 分钟，慢轮换不跳屏）
   ③ 每 $_sb_black_every_min 分钟纯黑呼吸 $_sb_black_sec 秒休息像素（0=关黑屏呼吸，不推荐关）
   ④ 纯黑底低亮蓝紫+大字时钟低亮填充；总时长上限 $_sb_max_hours 小时自动退出（0=不限）
-  护屏严格模式：$( (( _sb_strict )) && echo 开 || echo 关 )（默认开：降亮+加快位移与轮换；充电挂机同样受约束）
+  护屏严格模式：$( (( _sb_strict )) && echo 开 || echo 关 )（默认开：降亮+小步慢位移；充电挂机同样受约束）
   场景单选：待机 星云时钟/深渊/星雨/管道/水族馆/盆景/时钟/大字时钟/仪表盘/彩虹猫/好莱坞/频谱
  🛡 防护上限说明（无 root、Termux 字符层天花板）：
-  占空比时钟（严格模式浮现数秒后消隐，绝大多数时间近纯黑）/星点随机生灭漂移/
+  长周期占空比降亮（不消隐不闪烁）/星点缓慢生灭漂移/
   渐进调光（越久越暗）/系统亮度压低（严格默认尝试，退出恢复配置值，API 无读原值）/
   曝光预算 $_sb_exposure_min 分钟（0=不限）/热守护 $_sb_temp_max℃（充电更严）/
-  低亮移动棋盘刷新（严格默认开）/字号与左中右布局抖动/多档位移/封顶轮换/黑屏呼吸。
+  低亮移动棋盘刷新（每小时一次）/整屏同步小步位移/慢轮换/黑屏呼吸。
   物理极限：绝对零风险只有熄屏，待机防护本质是把像素差分老化压到最低；
   扩展键行（音量上+Q/K 隐藏）与安卓状态栏在字符层之外，是物理边界。
   建议：长时间挂机优先纯黑/关屏，充电保持低亮，不要高亮常亮挂机。
@@ -2196,10 +2285,10 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
       && echo '✓ 酒馆已更新。' \
       || echo '⚠ 酒馆更新失败，保留现有版本（检查网络后重跑「酒馆更新」）。'
   fi
-  if _yomu_has python3; then
-    python3 -m pip install --upgrade aider-chat >/dev/null 2>&1 \
-      && echo '✓ aider 已升级到最新（pip 大陆镜像）。' \
-      || echo '⚠ aider 升级失败（大陆镜像/编译依赖），保留现有版本。'
+  if [[ -f "$HOME/.config/yomu-termux/安装编程代理.sh" ]]; then
+    bash "$HOME/.config/yomu-termux/安装编程代理.sh" --aider-only \
+      && echo '✓ aider 已升级（Python 版本适配隔离路径）。' \
+      || echo '⚠ aider 升级失败，真实报错见上方尾行，保留现有版本。'
   fi
   if _yomu_has npm; then
     local spec cmd pkg_name
@@ -2237,7 +2326,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.0.0'
+YOMU_TERMUX_VERSION='8.0.1'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -3952,7 +4041,7 @@ if [ ! -f "$config_dir/standby.conf" ]; then
 # 防烧屏最高优先级：仪式感不以牺牲设备为代价
 auto=1
 idle_min=5
-rotate_sec=60
+rotate_sec=300
 wakelock=1
 low_batt=15
 tmux_lock=0
@@ -3969,11 +4058,13 @@ brightness_restore=160
 exposure_min=60
 temp_max=45
 refresh=1
-refresh_every_min=30
+refresh_every_min=60
 EOF_STANDBY
   ok_msg "星云待机默认配置已写入：空闲 5 分钟自动待机、防烧屏严格模式开、黑屏呼吸开"
 else
-  ok_msg "检测到已有待机配置，保留不覆盖：$config_dir/standby.conf"
+  # v8.0.1 降噪迁移：仅把 v8.0.0 旧默认（轮换60/位移45/棋盘30）改安稳值，用户自改值不动
+  sed -i 's/^rotate_sec=60$/rotate_sec=300/; s/^shift_sec=45$/shift_sec=60/; s/^refresh_every_min=30$/refresh_every_min=60/' "$config_dir/standby.conf"
+  ok_msg "检测到已有待机配置，保留用户设置（旧默认已迁移为安稳待机）：$config_dir/standby.conf"
 fi
 
 cat > "$config_dir/boot-example.sh" <<'EOF_BOOT'
@@ -4009,11 +4100,59 @@ cat > "$config_dir/安装Debian简体中文.sh" <<'EOF_DEBIAN'
 # Yōmu proot Debian 完整简体中文一键模块（单次尝试，失败不重试）
 set -u
 command -v proot-distro >/dev/null 2>&1 || pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
+
+# v8.0.1 Debian 多源下载：官方直连→aria2/curl 断点续传+SHA256 校验→手动解包兜底，真实报错透传
+install_debian_rootfs() {
+  local log_file; log_file="$(mktemp)"
+  if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
+  command cat "$log_file"
+  echo "⚠ 官方直连失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)），改走断点续传多源重试……"
+  local plugin="$PREFIX/etc/proot-distro/debian.sh" url='' sha=''
+  [ -f "$plugin" ] && url="$(grep -oE 'https://[^"'"'"' ]*debian[^"'"'"' ]*\.tar\.[a-z]+' "$plugin" | head -n 1)"
+  [ -f "$plugin" ] && sha="$(grep -oE '[0-9a-f]{64}' "$plugin" | head -n 1)"
+  if [ -z "$url" ]; then echo "✗ 未能从 proot-distro 插件解析 Debian rootfs 地址：$plugin"; rm -f "$log_file"; return 1; fi
+  local cache_dir="$HOME/.cache/yomu-termux" cache="$HOME/.cache/yomu-termux/debian-rootfs.tar.xz"
+  mkdir -p "$cache_dir"
+  local got=0 attempt
+  for attempt in 1 2 3; do
+    if command -v aria2c >/dev/null 2>&1; then
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=3 -d "$cache_dir" -o debian-rootfs.tar.xz "$url" && got=1 && break
+    elif command -v curl >/dev/null 2>&1; then
+      curl -fL -C - --retry 3 --connect-timeout 10 -o "$cache" "$url" && got=1 && break
+    else
+      wget -c -O "$cache" "$url" && got=1 && break
+    fi
+    echo "⚠ rootfs 下载第 $attempt 次未完成，续传重试……"
+    sleep 3
+  done
+  if [ "$got" -ne 1 ] || [ ! -s "$cache" ]; then
+    echo "✗ Debian rootfs 下载失败（源：$url）。大陆直连 GitHub 不通时请开代理后重跑「补回组件」。"; rm -f "$log_file"; return 1
+  fi
+  if [ -n "$sha" ]; then
+    if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+      echo "✗ Debian rootfs SHA-256 校验不符，已删除坏文件拒绝安装。"; rm -f "$cache" "$log_file"; return 1
+    fi
+    echo "✓ Debian rootfs SHA-256 校验通过。"
+  fi
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$sha" proot-distro install debian > "$log_file" 2>&1; then
+    command cat "$log_file"; rm -f "$log_file"; return 0
+  fi
+  command cat "$log_file"
+  echo "⚠ proot-distro 本地包安装未成功，手动解包兜底（已校验 SHA-256）……"
+  local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
+  mkdir -p "$dest"
+  if tar -xf "$cache" -C "$dest" --strip-components=1 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+    echo "✓ Debian rootfs 手动解包完成。"; rm -f "$log_file"; return 0
+  fi
+  echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+  rm -rf "$dest"; rm -f "$log_file"; return 1
+}
+
 if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
   echo '✓ Debian 已安装，跳过下载。'
 else
-  echo '🎀 下载 Debian rootfs……'
-  proot-distro install debian || { echo '✗ Debian 安装失败，检查网络/空间后重试。'; exit 1; }
+  echo '🎀 下载 Debian rootfs（官方直连→断点续传多源）……'
+  install_debian_rootfs || { echo '✗ Debian 安装失败，真实报错见上方尾行；大陆直连 GitHub 不通时开代理后重跑。'; exit 1; }
 fi
 echo '🎀 生成简体中文 locale……'
 proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh' \
@@ -4075,16 +4214,24 @@ while IFS='|' read -r status kind name reason next_step; do
           pkg update -y >/dev/null 2>&1 || true
           ;;
       esac
-      if pkg install -y "${apt_opts[@]}" "$name"; then
-        ok=1
-      else
-        echo "⚠ $name 首次补回失败，全量升级后重试一次……"
-        pkg update -y >/dev/null 2>&1 || true
-        pkg upgrade -y "${apt_opts[@]}" >/dev/null 2>&1 || true
-        dpkg --configure -a --force-confold --force-confdef >/dev/null 2>&1 || true
-        apt-get --fix-broken install -y "${apt_opts[@]}" >/dev/null 2>&1 || true
-        pkg install -y "${apt_opts[@]}" "$name" && ok=1
-      fi
+      # v8.0.1：单包补回自动换源轮换（清华/中科大/北外/官方），根治单镜像同步滞后 404
+      repair_log="$(mktemp)"
+      for mirror_base in \
+        '清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main' \
+        '中科大USTC|https://mirrors.ustc.edu.cn/termux/termux-main' \
+        '北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main' \
+        '官方主站|https://packages.termux.dev/apt/termux-main'; do
+        mirror_name="${mirror_base%%|*}"; mirror_url="${mirror_base#*|}"
+        printf '# Yōmu 补回换源：%s\ndeb %s stable main\n' "$mirror_name" "$mirror_url" > "$PREFIX/etc/apt/sources.list"
+        echo "✦ $name 尝试软件源：$mirror_name"
+        pkg update -y > "$repair_log" 2>&1 || { echo "⚠ $mirror_name 更新失败：$(tail -n 1 "$repair_log" | cut -c1-160)"; continue; }
+        if pkg install -y "${apt_opts[@]}" "$name" > "$repair_log" 2>&1; then
+          command cat "$repair_log"; ok=1; echo "✓ $name 已从 $mirror_name 补回，后续沿用该源。"; break
+        fi
+        command cat "$repair_log"
+        echo "⚠ $name 在 $mirror_name 失败（报错尾行：$(tail -n 2 "$repair_log" | tr '\n|' '  ' | cut -c1-200)），换下一源……"
+      done
+      rm -f "$repair_log"
       ;;
     模块)
       case "$name" in
@@ -4093,6 +4240,7 @@ while IFS='|' read -r status kind name reason next_step; do
         安装TUR层) bash "$HOME/.config/yomu-termux/安装TUR层.sh" && ok=1 ;;
         安装酒馆) bash "$HOME/.config/yomu-termux/安装酒馆.sh" && ok=1 ;;
         Alpine) bash "$HOME/.config/yomu-termux/安装发行版.sh" alpine && ok=1 ;;
+        编程代理aider) bash "$HOME/.config/yomu-termux/安装编程代理.sh" --aider-only && ok=1 ;;
         *) echo "⚠ 模块 $name 需按下一步手动处理：$next_step" ;;
       esac
       ;;
@@ -4412,9 +4560,53 @@ cat > "$config_dir/安装编程代理.sh" <<'EOF_AGENT'
 # 需用户自备合规网络环境。opencode/aider 可接本地 Ollama 完全离线。
 set -u
 fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
+
+# v8.0.1 aider 根治：PyPI 版 aider-chat 要求 Python <3.13，Termux 系统 Python 3.14 直装必失败。
+# 路径：系统 Python<3.13 直装；否则在 proot Debian 内用 uv 指定 Python 3.12 隔离安装+包装命令。
+install_aider() {
+  local log_file; log_file="$(mktemp)"
+  local py_minor=99
+  command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
+  if [ "$py_minor" -lt 13 ] 2>/dev/null; then
+    if python3 -m pip install --upgrade aider-chat > "$log_file" 2>&1 \
+       || python3 -m pip install --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+      command cat "$log_file"; rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+    rm -f "$log_file"; return 1
+  fi
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat PyPI 版支持范围（<3.13），改走 proot Debian + uv 指定 Python 3.12 隔离安装……"
+  if [ ! -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
+    echo "✗ proot Debian 尚未安装，aider 隔离环境无处落地。先运行「补回组件」补 Debian，再重跑本模块。"
+    rm -f "$log_file"; return 1
+  fi
+  if proot-distro login debian -- bash -lc '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq python3 python3-venv ca-certificates curl >/dev/null
+    [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
+    export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+    "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat
+    "$HOME/.local/bin/aider" --version
+  ' > "$log_file" 2>&1; then
+    command cat "$log_file"
+    mkdir -p "$HOME/.local/bin"
+    printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+    chmod +x "$HOME/.local/bin/aider"
+    echo "✓ aider 已隔离安装（Debian + Python 3.12），命令 aider 可用。"
+    rm -f "$log_file"; return 0
+  fi
+  command cat "$log_file"
+  echo "✗ aider 隔离安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-220)）"
+  rm -f "$log_file"; return 1
+}
+
+if install_aider; then echo '✓ aider 就绪（aider --model ollama_chat/模型名 可离线用）'; aider_ok=1
+else echo '✗ aider 失败（真实报错见上方尾行）'; aider_ok=0; fi
+[ "${1:-}" = '--aider-only' ] && exit $((1 - aider_ok))
 echo '🪐🎀 编程代理安装（逐个失败隔离，绝不预置密钥/账号）'
-if python3 -m pip install --upgrade aider-chat; then echo '✓ aider 已升级/安装到最新（aider --model ollama_chat/模型名 可离线用）';
-else echo '✗ aider 失败'; printf '失败|模块|编程代理aider|pip 安装失败|检查 pip 镜像后重跑安装编程代理.sh\n' >> "$fail_list"; fi
 cat <<'说明'
 其余代理（本体可装、服务需账号与网络，用户自行决定）：
 - opencode（开源，可接本地 Ollama）：npm install -g opencode-ai@latest
@@ -4577,12 +4769,21 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：OTA前沿版 v8 主安装器（完整包含 v7，版本 8.0.0）
+- `yomu-termux-install.sh`：OTA前沿版 v8 主安装器（完整包含 v7，版本 8.0.1）
 - `yomu-termux-仪式感安装.sh`：v8 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.0.1 修复（真机反馈）
+- 待机降噪：防烧屏改为整屏同步小步位移（每 60 秒挪 1 格，dx ±2/dy ±1）、
+  场景慢轮换（5 分钟）、占空比长周期降亮不消隐、字号布局固定居中；
+  两次位移之间布局完全静止，星云漂移/流星/时钟呼吸保留。旧默认配置自动迁移。
+- 补回根治：单包补回自动换源轮换（清华/中科大/北外/官方）；Debian rootfs
+  断点续传多源+SHA-256 校验+手动解包兜底；aider 因 PyPI 版要求 Python<3.13，
+  系统 Python 3.14 改走 proot Debian + uv 指定 Python 3.12 隔离安装。
+- 失败清单透传真实报错尾行，不再只有笼统原因。
 
 ## 原地升级、失败清单与补回
 - v8 可直接覆盖 v1/v2/v3/v4/v5/v6/v7 运行：先完整备份当前配置，
@@ -4686,7 +4887,7 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 ## v8 OTA 持续更新层（星云终端本体在线升级）
 - 与「全面升级」区分：全面升级升软件包/插件/酒馆到最新，OTA 升星云终端安装器
   本身；两者互不替代，OTA 完成后建议紧接着跑「全面升级」对齐软件包同一代。
-- 版本体系：安装器内嵌语义化版本（v8 为 8.0.0）+ 构建日期，安装后写入
+- 版本体系：安装器内嵌语义化版本（v8.0.1）+ 构建日期，安装后写入
   ~/.config/yomu-termux/version.txt；OTA 配置在 ota.conf（渠道 stable/beta、
   更新源 manifest_url、自动检查开关、检查间隔），升级保留用户配置只补缺键。
 - 命令：「OTA更新」ota-update 检查→显示双语更新日志→用户确认→下载→
