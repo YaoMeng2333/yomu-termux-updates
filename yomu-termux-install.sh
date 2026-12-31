@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 选源熔断版 v8.2.2（完整包含 v1-v8.2.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 待机安稳版 v8.2.3（完整包含 v1-v8.2.2）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.2.2"
+YOMU_VERSION="8.2.3"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -181,11 +181,12 @@ run_logged_ritual() {
   # $1=中文标签 其余=命令。日志完整透传（含英文原始报错），返回命令退出码。
   local label="$1"; shift
   local log_file rc=0
-  log_file="$(mktemp)"
+  mkdir -p "$HOME/.config/yomu-termux/logs"
+  log_file="$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-$(printf '%s' "$label" | tr '/ ' '__').log"
   run_with_ritual "$log_file" "$label" "$@" || rc=$?
   command cat "$log_file"
-  if [ "$rc" -ne 0 ]; then zh_error_hint "$log_file"; fi
-  rm -f "$log_file"
+  if [ "$rc" -ne 0 ]; then zh_error_hint "$log_file"; warn_msg "完整日志：$log_file"; fi
+  YOMU_LAST_LOG="$log_file"; YOMU_LAST_RC="$rc"
   return "$rc"
 }
 zh_error_hint() {
@@ -210,7 +211,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 选源熔断版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 待机安稳版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -244,7 +245,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 选源熔断版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 待机安稳版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -458,6 +459,13 @@ record_failure() {
   printf '失败|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
 }
 err_tail() { tail -n 3 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-220; }
+# v8.2.3 诊断闭环：失败清单内嵌真实尾行5行+退出码+日志路径，禁止「见上方输出」
+log_dir="$config_dir/logs"; mkdir -p "$log_dir"; chmod 700 "$log_dir" 2>/dev/null || true
+err_tail5() { tail -n 5 "$1" 2>/dev/null | tr '\n|' ' ⏎ ' | cut -c1-600; }
+record_failure_log() { # 类型 名称 原因 下一步 日志 退出码
+  failure_count=$((failure_count + 1))
+  printf '失败|%s|%s|%s（退出码 %s；真实尾行：%s；日志：%s）|%s\n' "$1" "$2" "$3" "${6:-?}" "$(err_tail5 "$5")" "$5" "$4" >> "$failure_file"
+}
 record_skip() {
   skip_count=$((skip_count + 1))
   printf '跳过|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
@@ -979,22 +987,39 @@ install_debian_rootfs() {
       rm -f "$cache"; return 1
     fi
     echo "✓ $label rootfs SHA-256 校验通过。" >&2
-    printf '%s\n' "$cache"
+    printf '%s|%s\n' "$cache" "$sha"
   }
-  local cache='' strip_opt=0 src_label=''
-  if cache="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+  local cache='' cache_sha='' strip_opt=0 src_label='' _lxc_out=''
+  if _lxc_out="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
     src_label='清华TUNA lxc镜像'
-  elif cache="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+  elif _lxc_out="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
     src_label='南大NJU lxc镜像'
   else
-    echo "⚠ 大陆 lxc 镜像均失败，兜底官方 GitHub rootfs（大陆直连可能不通）……"
+    # 下载阶段失败与安装阶段失败分开报；再试 gh-proxy 加速官方 rootfs（2026-12 实测可用，校验靠 proot-distro 插件 SHA）
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，试 gh-proxy 加速官方 GitHub rootfs……" >&2
+    _pd_plugin="$PREFIX/etc/proot-distro/debian.sh"
+    _pd_url="$(grep -oE "https://github.com/[^\"']+\.tar\.(xz|gz)" "$_pd_plugin" 2>/dev/null | head -n 1)"
+    _pd_sha="$(grep -oE '[0-9a-f]{64}' "$_pd_plugin" 2>/dev/null | head -n 1)"
+    if [ -n "$_pd_url" ]; then
+      cache="$cache_dir/debian-official-rootfs.tar.xz"; cache_sha="$_pd_sha"; src_label='gh-proxy官方rootfs'
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-official-rootfs.tar.xz "https://gh-proxy.com/$_pd_url" >&2 \
+        || curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "https://gh-proxy.com/$_pd_url" >&2 || cache=''
+      if [ -n "$cache" ] && [ -n "$cache_sha" ] && ! printf '%s  %s\n' "$cache_sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+        echo "✗ gh-proxy rootfs SHA-256 校验不符，删除坏文件。" >&2; rm -f "$cache"; cache=''
+      fi
+    fi
+    if [ -z "$cache" ]; then
+    echo "⚠ 下载阶段：gh-proxy 亦失败，兜底官方 GitHub 直连（大陆可能不通）……"
     if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "官方 GitHub 下载 Debian rootfs" proot-distro install debian; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
     command cat "$log_file"
-    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
+    fi
   fi
-  # lxc rootfs 文件在包根目录（strip=0）；先 proot-distro 本地包，失败手动解包。
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 Debian rootfs" proot-distro install debian \
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段……"（strip=0）；先 proot-distro 本地包，失败手动解包。
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT="$([ "$src_label" = gh-proxy官方rootfs ] && echo 1 || echo 0)" YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 Debian rootfs" proot-distro install debian \
      && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
     command cat "$log_file"; rm -f "$log_file"
     echo "✓ Debian 已从 $src_label 安装。"
@@ -1004,14 +1029,22 @@ install_debian_rootfs() {
   echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
   local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
   rm -rf "$dest"; mkdir -p "$dest"
-  if tar -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+  # 手动解包：跳过设备节点（无 root mknod 必失败）、延迟目录权限恢复；strip 与源一致
+  _strip=0; [ "$src_label" = gh-proxy官方rootfs ] && _strip=1
+  if tar --strip-components="$_strip" --exclude='./dev/*' --exclude='dev/*' --delay-directory-restore -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
     # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
     rm -f "$dest/etc/resolv.conf"
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
-    echo "✓ Debian 手动解包完成（源：$src_label）。"
-    rm -f "$log_file"; return 0
+    mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
+    # 真正可登录验证：proot 直登不依赖 proot-distro 注册
+    if proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root /bin/bash -lc 'echo yomu-debian-ok' >>"$log_file" 2>&1 && grep -q yomu-debian-ok "$log_file"; then
+      printf 'manual\n' > "$HOME/.config/yomu-termux/debian-manual-login"
+      echo "✓ Debian 手动解包完成且 proot 直登验证通过（源：$src_label；入口「Debian」自动走直登包装）。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "✗ Debian 解包完成但 proot 直登验证失败（尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
   fi
-  echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+  echo "✗ Debian 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
 }
 
@@ -1022,12 +1055,12 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
     ok_msg "Debian 已安装，跳过下载（幂等）。"
     debian_ready=1
-  elif install_debian_rootfs; then
+  elif YOMU_DEBIAN_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-debian.log"; install_debian_rootfs 2>&1 | tee "$YOMU_DEBIAN_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
     record_success
     ok_msg "Debian rootfs 已安装。"
     debian_ready=1
   else
-    record_failure "模块" "Debian" "Debian 三源（清华/南大 lxc 镜像+官方 GitHub）下载/安装失败，真实尾行见上方输出" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
+    record_failure_log "模块" "Debian" "Debian 多源（清华/南大 lxc+gh-proxy官方+GitHub直连）下载或安装失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh；或「导出诊断」发清单截图" "${YOMU_DEBIAN_LOG:-$log_dir/debian.log}" "${YOMU_DEBIAN_RC:-1}"
     warn_msg "Debian 安装失败，已记录并跳过。"
     debian_ready=0
   fi
@@ -1209,10 +1242,10 @@ install_aider() {
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），双路径隔离安装……"
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Debian/Alpine/原生 uv）……"
   local debian_tail='' native_tail=''
   # 路径一：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
@@ -1224,7 +1257,7 @@ install_aider() {
       apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
       [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
       export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-      export UV_PYTHON_INSTALL_MIRROR=https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download
+      export UV_PYTHON_INSTALL_MIRROR=https://gh-proxy.com/https://github.com/astral-sh/python-build-standalone/releases/download
       "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat \
         || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
       "$HOME/.local/bin/aider" --version
@@ -1237,14 +1270,42 @@ install_aider() {
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    debian_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
-    echo "⚠ 路径一失败（尾行：$debian_tail），试路径二……"
+    debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径一失败（尾行：$debian_tail），试下一路径……"
   else
     debian_tail='proot Debian 尚未安装'
-    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试路径二……"
+    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试下一路径……"
   fi
-  # 路径二：Termux 原生 uv（官方 main 源）隔离
-  echo "✦ 路径二：Termux 原生 uv 隔离……"
+  # 路径二（可靠）：Alpine 已默认装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
+  local alpine_tail=''
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
+    echo "✦ 路径二：proot Alpine 内 Python 3.12 + uv 隔离……"
+    if proot-distro login alpine -- sh -lc '
+      set -e
+      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
+      apk --timeout 30 update
+      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
+      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login alpine -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径二 Alpine Python 3.12 + uv），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径二 Alpine 失败（尾行：$alpine_tail），试路径三……"
+  else
+    alpine_tail='proot Alpine 尚未安装'
+    echo "⚠ 路径二跳过：Alpine 未装，试路径三……"
+  fi
+  # 路径三：Termux 原生 uv（官方 main 源）隔离
+  echo "✦ 路径三：Termux 原生 uv 隔离……"
   if ! command -v uv >/dev/null 2>&1; then
     YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 uv" pkg install -y uv || true
   fi
@@ -1252,23 +1313,24 @@ install_aider() {
     if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "原生 uv 隔离安装 aider" uv tool install --force --python 3.12 aider-chat \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
       command cat "$log_file"
-      echo "✓ aider 已隔离安装（路径二原生 uv + Python 3.12），命令 aider 可用。"
+      echo "✓ aider 已隔离安装（路径三原生 uv + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    native_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    native_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
   else
     native_tail='原生 uv 安装失败'
   fi
-  echo "✗ aider 双路径均失败。路径一（Debian）尾行：$debian_tail；路径二（原生 uv）尾行：$native_tail"
+  echo "✗ aider 三路径均失败。路径一（Debian）尾行：$debian_tail；路径二（Alpine）尾行：$alpine_tail；路径三（原生 uv）尾行：$native_tail"
   echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
   rm -f "$log_file"; return 1
 }
   section "最新前沿：aider 编程代理（Python 版本适配隔离安装）"
-  if install_aider; then
+  YOMU_AIDER_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-aider.log"
+  if install_aider 2>&1 | tee "$YOMU_AIDER_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
     ok_msg "aider 编程代理已升级/安装到最新（模型密钥用户自填，本地 Ollama 亦可对接）。"
   else
-    record_failure "模块" "编程代理aider" "aider 双路径（Debian+uv 3.12 / 原生 uv）均失败，双路尾行见上方输出" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试"
+    record_failure_log "模块" "编程代理aider" "aider 三路径（Debian/Alpine/原生 uv）均失败" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试；或「导出诊断」" "${YOMU_AIDER_LOG:-$log_dir/aider.log}" "${YOMU_AIDER_RC:-1}"
     warn_msg "aider 升级失败，已记录到失败清单，主体不受影响。"
   fi
 else
@@ -1461,38 +1523,31 @@ EOF
 
 cat > "$HOME/.config/fastfetch/config.jsonc" <<EOF
 {
-  "logo": {
-    "type": "file",
-    "source": "$config_dir/logo.txt",
-    "color": { "1": "magenta", "2": "cyan" },
-    "padding": { "top": 1, "left": 2, "right": 3 }
-  },
+  "logo": { "type": "none" },
   "display": {
-    "separator": "  ◆  ",
+    "separator": " ◆ ",
     "color": { "keys": "magenta", "title": "cyan" }
   },
   "modules": [
     { "type": "title", "format": "神楽坂妖夢 · Yōmu Termux" },
     "separator",
-    { "type": "os", "key": "系统" },
     { "type": "host", "key": "设备" },
+    { "type": "os", "key": "系统" },
     { "type": "kernel", "key": "内核" },
-    { "type": "uptime", "key": "运行时间" },
+    { "type": "uptime", "key": "运行" },
     { "type": "packages", "key": "软件包" },
-    { "type": "shell", "key": "终端外壳" },
-    { "type": "terminal", "key": "终端" },
+    { "type": "shell", "key": "终端" },
     { "type": "cpu", "key": "处理器" },
     { "type": "memory", "key": "内存" },
-    { "type": "disk", "key": "存储", "folders": "/" },
+    { "type": "disk", "key": "储存", "folders": "$HOME" },
     { "type": "battery", "key": "电池" },
-    { "type": "localip", "key": "局域网地址" },
-    { "type": "datetime", "key": "日期时间", "format": "{year}-{month-pretty}-{day-pretty} {hour-pretty}:{minute-pretty}:{second-pretty}" },
+    { "type": "datetime", "key": "时间", "format": "{year}-{month-pretty}-{day-pretty} {hour-pretty}:{minute-pretty}" },
     "separator",
     { "type": "colors", "symbol": "circle" }
   ]
 }
 EOF
-ok_msg "Fastfetch 已中文化：系统、设备、内核、内存、存储、电池、时间"
+ok_msg "Fastfetch 已中文化单栏精简：设备、系统、内核、内存、真实储存、电池、时间（首页走原创星云卡）"
 
 section "第 8 步：写入简体中文 Zsh 环境"
 cat > "$HOME/.zshrc" <<'EOF'
@@ -1575,7 +1630,7 @@ alias reload='exec zsh'
 查看文件() { bat --style=numbers,changes,header "$@"; }
 查找文件() { fd "$@"; }
 查找文字() { rg -n --hidden --glob '!.git/*' "$@"; }
-系统信息() { fastfetch; }
+系统信息() { _yomu_home; }
 存储信息() { df -h; }
 网络地址() { ip -brief address; }
 当前时间() { date '+%Y年%m月%d日 %H:%M:%S %A'; }
@@ -1645,38 +1700,183 @@ _yomu_vibrate() {
   fi
 }
 
-# toilet 渐变大字横幅，失败逐级回退 figlet / 纯文本；启动只跑这一层，不跑重动画。
-_yomu_banner() {
-  clear
-  if _yomu_has toilet; then
-    toilet -f future --gay 'YOMU' 2>/dev/null \
-      || toilet --gay 'YOMU' 2>/dev/null \
-      || { _yomu_has figlet && figlet -f slant 'YOMU' 2>/dev/null; } \
-      || printf '[38;2;167;139;250m  Y O M U[0m
-'
-  elif _yomu_has figlet; then
-    printf '[38;2;167;139;250m'
-    figlet -f slant 'YOMU' 2>/dev/null || figlet 'YOMU'
-    printf '[0m'
+# ===== v8.2.3 首页仪式上限：原创星云主视觉 + 单栏系统卡，竖屏绝不折行 =====
+# 学社区 dotfiles 天花板（自定义 logo/渐变大字/星轨边框/动态问候），全部第一方原创。
+# 宽度分档：窄 <50 列 / 中 50-79 / 宽 >=80（横屏、tmux 同样不破版）。
+_yomu_cols() {
+  local c="${COLUMNS:-0}"
+  (( c < 20 )) && c="$(tput cols 2>/dev/null || echo 48)"
+  (( c < 20 )) && c=48
+  echo "$c"
+}
+# 按字符数截断加省略号（值域以 ASCII 为主，CJK 已在设计时预留双宽）
+_yomu_trunc() {
+  local v="$1" max="$2"
+  if (( ${#v} > max )); then echo "${v[1,$((max-1))]}…"; else echo "$v"; fi
+}
+_yomu_orbit_line() {
+  # 星轨分隔线：✦ · ─ 交织，长度贴合列宽
+  local cols="$1" i out=""
+  for (( i=0; i<cols-2; i++ )); do
+    case $(( i % 9 )) in
+      0) out+="✦" ;; 4) out+="·" ;; *) out+="─" ;;
+    esac
+  done
+  printf '\033[38;2;124;93;250m%s\033[0m\n' "$out"
+}
+_yomu_home_art() {
+  # 原创主视觉：星云环绕星球、蝴蝶结徽记、巨眼半睁（蓝紫粉渐变逐行）
+  local cols="$1"
+  local -a lines colors
+  if (( cols >= 80 )); then
+    lines=(
+'        ✦        ·        ╭──────────────────╮        ·        ✦'
+'     ·       ✦      ╭─────╯   .-~~~~~~~~-.    ╰─────╮      ✦       ·'
+'  ✦        ·       (        .~    ◉       ~.        )       ·        ✦'
+'      ·      ✦      ╰─────╮   `-..____..-`    ╭─────╯      ✦      ·'
+'        ✦        ·        ╰─────╮  🪐  ╭─────╯        ·        ✦'
+'     ·       ✦            🎀  ╰──────────────────╯  🎀            ✦       ·'
+    )
+  elif (( cols >= 50 )); then
+    lines=(
+'      ✦      ·    ╭────────────╮    ·      ✦'
+'   ·     ╭───────╯  .-~~~~~~-.  ╰───────╮     ·'
+'  ✦     (       .~    ◉      ~.       )     ✦'
+'   ·     ╰───────╮  `-..__..-`  ╭───────╯     ·'
+'      ✦      ·    ╰──╮  🪐  ╭──╯    ·      ✦'
+'            🎀    ╰────────────╯    🎀'
+    )
   else
-    printf '[38;2;167;139;250m  Y O M U[0m
-'
+    lines=(
+'    ✦    ·  ╭──────────╮  ·    ✦'
+'  ·    ╭────╯ .-~~~~-. ╰────╮    ·'
+' ✦    (     .~   ◉    ~.     )    ✦'
+'  ·    ╰────╮ `-..__..-` ╭────╯    ·'
+'    ✦    ·  ╰─╮  🪐  ╭─╯  ·    ✦'
+'          🎀 ╰──────────╯ 🎀'
+    )
   fi
-  printf '[38;2;244;114;182m        🎀 神楽坂妖夢 · 星云是浪漫 🎀[0m
-'
-  printf '[38;2;103;232;249m        🪐 星球是秩序 · 👁 克苏鲁是深渊[0m
-
-'
+  colors=(124 139 167 192 217 244)
+  local i
+  for (( i=1; i<=${#lines[@]}; i++ )); do
+    printf '\033[38;2;%s;93;250m%s\033[0m\n' "${colors[$i]}" "${lines[$i]}"
+  done
 }
-
-星云() {
-  _yomu_banner
-  if [[ -f "$HOME/.config/yomu-termux/logo.png" ]] && _yomu_has chafa; then
-    chafa --format=symbols --symbols=block+border+solid --size=48x24 \
-      "$HOME/.config/yomu-termux/logo.png" 2>/dev/null || true
+_yomu_home_wordmark() {
+  # YŌMU 方块大字标，逐行蓝→紫→粉渐变（原创字形排版）
+  local -a rows=(
+'█   █  █▀▀█  █▀▄▀█  █   █'
+' █ █   █  █  █ █ █  █   █'
+'  █    █▄▄█  █   █  █▄▄▄█'
+  )
+  local -a cols_rgb=('103;232;249' '167;139;250' '244;114;182')
+  local i pad=$(( ($1 - 25) / 2 )); (( pad < 0 )) && pad=0
+  for (( i=1; i<=3; i++ )); do
+    printf '%*s\033[1;38;2;%sm%s\033[0m\n' "$pad" '' "${cols_rgb[$i]}" "${rows[$i]}"
+  done
+}
+_yomu_home_greeting() {
+  local h=$((10#$(date +%H))) g
+  if   (( h < 5 ));  then g='凌晨好，深渊与你同醒'
+  elif (( h < 8 ));  then g='清晨好，星云初醒'
+  elif (( h < 11 )); then g='上午好，星球运转如常'
+  elif (( h < 14 )); then g='午间好，稍作休整'
+  elif (( h < 18 )); then g='下午好，浪漫不散场'
+  elif (( h < 22 )); then g='晚上好，星轨正亮'
+  else g='夜深了，深渊守夜'; fi
+  echo "$g"
+}
+_yomu_home_syscard() {
+  # 单栏紧凑中文系统卡：标签值同行、长值截断、真实剩余储存、局域网一条
+  local cols="$1" vmax=$(( cols - 16 )); (( vmax < 18 )) && vmax=18
+  local model android kernel up pkgs shellv term cpu mem store batt lan now
+  model="$(getprop ro.product.marketname 2>/dev/null)"
+  [[ -z "$model" ]] && model="$(getprop ro.product.model 2>/dev/null)"
+  [[ -z "$model" ]] && model="$(uname -m)"
+  android="Android $(getprop ro.build.version.release 2>/dev/null)"
+  [[ "$android" == 'Android ' ]] && android="$(uname -s)"
+  kernel="$(uname -r)"; kernel="${kernel%%-*}"
+  local upsec; upsec="$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)"
+  up="$(( upsec / 86400 ))天 $(( upsec % 86400 / 3600 ))时 $(( upsec % 3600 / 60 ))分"
+  pkgs="$(grep -c '^Package:' "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/dpkg/status" 2>/dev/null || echo '?')"
+  shellv="zsh ${ZSH_VERSION:-}"
+  term="Termux ${TERMUX_VERSION:-}"
+  cpu="$(getprop ro.soc.model 2>/dev/null)"
+  [[ -z "$cpu" ]] && cpu="$(grep -m1 -E '^(Hardware|model name)' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ //')"
+  [[ -z "$cpu" ]] && cpu="$(uname -m)"
+  local mt ma
+  mt="$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)"
+  ma="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)"
+  if [[ -n "$mt" && -n "$ma" ]]; then
+    mem="$(awk -v t="$mt" -v a="$ma" 'BEGIN{printf "%.1f/%.1f GiB (%d%%)", (t-a)/1048576, t/1048576, (t-a)*100/t}')"
+  else mem='未知'; fi
+  store="$(df -k "$HOME" 2>/dev/null | awk 'NR==2{printf "剩余 %.1f GB / 共 %.1f GB", $4/1048576, $2/1048576}')"
+  [[ -z "$store" ]] && store='未知'
+  batt=''
+  if [[ -r /sys/class/power_supply/battery/capacity ]]; then
+    batt="$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)%"
+    local bs; bs="$(cat /sys/class/power_supply/battery/status 2>/dev/null)"
+    [[ "$bs" == 'Charging' ]] && batt="$batt · 充电中"
+    [[ "$bs" == 'Full' ]] && batt="$batt · 已充满"
   fi
-  _yomu_has fastfetch && fastfetch
+  lan="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n1)"
+  now="$(date '+%Y-%m-%d %H:%M')"
+  local -a labels=(设备 系统 内核 运行 软件包 终端 处理器 内存 储存 电池 局域网 时间)
+  local -a values=("$model" "$android" "$kernel" "$up" "$pkgs 个" "$shellv · $term" "$cpu" "$mem" "$store" "${batt:-未知}" "${lan:-未连接}" "$now")
+  local i
+  for (( i=1; i<=${#labels[@]}; i++ )); do
+    printf '  \033[38;2;216;180;254m%s\033[0m ◆ %s\n' "${labels[$i]}" "$(_yomu_trunc "${values[$i]}" "$vmax")"
+  done
 }
+_yomu_home() {
+  local cols; cols="$(_yomu_cols)"
+  # 短促开场：巨眼一眨（可关 YOMU_HOME_ANIM=0），不拖慢打开终端
+  if [[ -t 1 && "${YOMU_HOME_ANIM:-1}" != '0' ]]; then
+    printf '\033[2J\033[H\033[38;2;167;139;250m        .-~~~~~~~~-.        \033[0m\n'
+    printf '\033[38;2;244;114;182m     .~     ◉       ~.   巨眼睁开\033[0m\n'
+    printf '\033[38;2;124;93;250m        `-..________..-`        \033[0m\n'
+    sleep 0.18
+  fi
+  clear
+  _yomu_orbit_line "$cols"
+  _yomu_home_art "$cols"
+  _yomu_home_wordmark "$cols"
+  printf '\033[38;2;244;114;182m      🎀 神楽坂妖夢 · Yōmu Termux 星云终端 🎀\033[0m\n'
+  if (( cols >= 50 )); then
+    printf '\033[38;2;103;232;249m   🪐 星球是秩序 · 星云是浪漫 · 👁 克苏鲁是深渊\033[0m\n'
+  else
+    printf '\033[38;2;103;232;249m  🪐 星球秩序 · 星云浪漫 · 👁 克苏鲁深渊\033[0m\n'
+  fi
+  printf '\033[38;2;216;180;254m        万物归一，一即万物\033[0m\n'
+  local -a gods=(克苏鲁 黄衣之王哈斯塔 克图格亚 奈亚拉托提普 犹格索托斯)
+  local -a god_marks=('~触手~' '/黄衣\' '(火焰)' '^千面^' 'o光球o')
+  local gi=$(( $(date +%j) % 5 + 1 ))
+  local -a wk=(星期一 星期二 星期三 星期四 星期五 星期六 星期日)
+  printf '  ✦ %s，妖夢 · %s %s\n' "$(_yomu_home_greeting)" "$(date '+%m月%d日')" "${wk[$(date +%u)]}"
+  printf '  👁 今日守护：%s %s\n' "${gods[$gi]}" "${god_marks[$gi]}"
+  if (( cols >= 80 )); then
+    printf '  五神环绕：克苏鲁 · 哈斯塔 · 克图格亚 · 奈亚拉托提普 · 犹格索托斯\n'
+  fi
+  _yomu_orbit_line "$cols"
+  _yomu_home_syscard "$cols"
+  _yomu_orbit_line "$cols"
+  local fail_file="$HOME/.config/yomu-termux/安装失败清单.txt" fail_n=0
+  [[ -f "$fail_file" ]] && fail_n="$(grep -c '^失败' "$fail_file" 2>/dev/null || echo 0)"
+  if (( fail_n > 0 )); then
+    printf '\033[38;2;251;191;36m  ⚠ 失败清单还有 %s 项未清，运行「补回组件」\033[0m\n' "$fail_n"
+  fi
+  [[ -f "$HOME/.config/yomu-termux/ota-notice.txt" ]] && \
+    printf '\033[38;2;103;232;249m  📡 OTA 有新版提示，见下方或运行「OTA更新」\033[0m\n'
+  if (( cols >= 64 )); then
+    printf '  🎀 中文帮助 · 仪式菜单 · 上限菜单 · 深渊 · 待机 · OTA更新\n'
+  else
+    printf '  🎀 中文帮助 · 仪式菜单 · 上限菜单\n'
+    printf '     深渊 · 待机 · OTA更新 · 刚需体检\n'
+  fi
+}
+_yomu_banner() { _yomu_home; }
+星云() { _yomu_home; }
+首页() { _yomu_home; }
 
 # chafa 终端看图：真彩色字符网格渲染图片
 看图() {
@@ -1953,8 +2153,11 @@ VNC桌面() {
   fi
 }
 Debian() {
-  if _yomu_has proot-distro; then
-    proot-distro login debian
+  local _dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"
+  if [ -f "$HOME/.config/yomu-termux/debian-manual-login" ] && [ -x "$_dest/bin/bash" ]; then
+    proot --link2symlink -0 -r "$_dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /bin/bash -l "$@"
+  elif _yomu_has proot-distro; then
+    proot-distro login debian "$@"
   else
     echo '⚠ proot-distro 未安装，可运行：bash ~/.config/yomu-termux/安装Debian简体中文.sh'
     return 1
@@ -1980,14 +2183,17 @@ GUI包管理() { _yomu_run termux-gui-pkg "$@"; }
 typeset -g _YOMU_STANDBY_ACTIVE=0
 _yomu_standby_conf_file() { printf '%s' "$HOME/.config/yomu-termux/standby.conf"; }
 _yomu_standby_defaults() {
-  _sb_auto=1; _sb_idle_min=5; _sb_rotate_sec=300; _sb_wakelock=1
+  _sb_auto=1; _sb_idle_min=5; _sb_rotate_sec=600; _sb_wakelock=1
   _sb_low_batt=15; _sb_tmux_lock=0
   # 防烧屏安稳优先（v8.0.1 降噪）：严格模式=降亮+小步慢位移，布局骨架不抖
-  _sb_strict=1; _sb_shift_sec=60; _sb_cap_min=5
-  _sb_black_every_min=30; _sb_black_sec=20; _sb_max_hours=2
-  _sb_brightness=1; _sb_brightness_low=25; _sb_brightness_restore=160
-  _sb_exposure_min=60; _sb_temp_max=45; _sb_refresh=1; _sb_refresh_every_min=60
-  _sb_scenes='nebula,matrix,starrain,pipes,aquarium,bonsai,peaclock,ttyclock,dashboard,nyan,hollywood'
+  _sb_strict=1; _sb_shift_sec=60; _sb_cap_min=10
+  # v8.2.3 安稳默认：黑屏呼吸/棋盘刷新/系统亮度跳变默认关（可见跳变源），
+  # 严格模式只保留低亮配色+小步慢位移；高闪场景移出默认轮换。
+  _sb_black_every_min=0; _sb_black_sec=20; _sb_max_hours=2
+  _sb_brightness=0; _sb_brightness_low=25; _sb_brightness_restore=160
+  _sb_exposure_min=60; _sb_temp_max=45; _sb_refresh=0; _sb_refresh_every_min=60
+  _sb_calm=1
+  _sb_scenes='nebula,peaclock,ttyclock,dashboard'
 }
 _yomu_standby_load() {
   _yomu_standby_defaults
@@ -2018,8 +2224,22 @@ _yomu_standby_load() {
       temp_max) [[ "$val" == <-> ]] && (( val >= 30 && val <= 60 )) && _sb_temp_max="$val" ;;
       refresh) [[ "$val" == 0 || "$val" == 1 ]] && _sb_refresh="$val" ;;
       refresh_every_min) [[ "$val" == <-> ]] && (( val >= 0 && val <= 240 )) && _sb_refresh_every_min="$val" ;;
+      calm) [[ "$val" == 0 || "$val" == 1 ]] && _sb_calm="$val" ;;
     esac
   done < "$conf"
+  # v8.2.3 安稳生效下限：无论旧配置/手改如何，默认路径绝不跳闪。
+  # 旧默认组合（轮换60/300、位移45、含高闪场景、黑屏30、刷新/亮度开）在此统一收敛；
+  # 待机设置 显示的是收敛后的生效值。用户显式 calm=0 才恢复旧行为。
+  if (( _sb_calm )); then
+    (( _sb_rotate_sec < 600 )) && _sb_rotate_sec=600
+    (( _sb_shift_sec < 60 )) && _sb_shift_sec=60
+    (( _sb_cap_min < 10 )) && _sb_cap_min=10
+    _sb_black_every_min=0; _sb_refresh=0; _sb_brightness=0
+    case ",$_sb_scenes," in
+      *,matrix,*|*,starrain,*|*,pipes,*|*,aquarium,*|*,bonsai,*|*,nyan,*|*,hollywood,*|*,cava,*)
+        _sb_scenes='nebula,peaclock,ttyclock,dashboard' ;;
+    esac
+  fi
 }
 _yomu_standby_save() {
   local conf; conf="$(_yomu_standby_conf_file)"
@@ -2046,6 +2266,7 @@ _yomu_standby_save() {
     printf 'temp_max=%s\n' "$_sb_temp_max"
     printf 'refresh=%s\n' "$_sb_refresh"
     printf 'refresh_every_min=%s\n' "$_sb_refresh_every_min"
+    printf 'calm=%s\n' "${_sb_calm:-1}"
   } > "$conf"
 }
 # 电量读取：守卫式，API 缺失/失败返回空，绝不报错刷屏。输出 "百分比 状态"
@@ -2131,68 +2352,37 @@ _yomu_standby_scene_cmd() {
     hollywood) echo 'hollywood' ;; cava) echo 'cava' ;; *) echo '' ;;
   esac
 }
-# 原创星云时钟主场景：星空漂移+流星+大字时钟+日期星期+电量+铭文轮换，
-# 秒级刷新低 CPU，整体位置周期微移防 OLED 烧屏，暗色省电。
+# 原创星云时钟主场景（v8.2.3 安稳重构）：增量重绘、绝不整屏清屏。
+# 根因修复：旧版每秒 [2J 整屏清屏+重画、星点漂移生灭、流星、秒级日期行，
+# 在 OLED/终端上就是持续跳闪。现：首帧清屏一次，之后只重写变化行；
+# 星点静态低亮、时钟分钟级、铭文 5 分钟轮换、电量分钟级、位移 60 秒 1 格。
 _yomu_standby_nebula() {
   local cols="${COLUMNS:-80}" rows="${LINES:-24}"
   (( cols < 40 )) && cols=80
   (( rows < 15 )) && rows=24
-  local -a star_x star_y star_c star_g star_on
-  local strict="${YOMU_STANDBY_STRICT:-1}" shift_sec="${YOMU_STANDBY_SHIFT_SEC:-45}"
-  local -a colors=('167;139;250' '244;114;182' '103;232;249' '251;191;36' '148;163;184')
-  # 护屏严格模式：星点降亮为暗蓝紫，避免高亮饱和色静态填充
-  (( strict )) && colors=('100;90;160' '130;80;120' '70;110;130' '120;100;70' '90;100;120')
-  local -a glyphs=('✦' '✧' '⋆' '·' '·' '✦')
+  local strict="${YOMU_STANDBY_STRICT:-1}" shift_sec="${YOMU_STANDBY_SHIFT_SEC:-60}"
+  (( shift_sec < 60 )) && shift_sec=60
   local -a mottos=('星球是秩序' '星云是浪漫' '克苏鲁是深渊' '万物归一，一即万物' '神楽坂妖夢 🎀')
-  local i
-  for i in {1..70}; do
-    star_x+=($(( RANDOM % cols + 1 )))
-    star_y+=($(( RANDOM % rows + 1 )))
-    star_c+=("${colors[$(( RANDOM % 5 + 1 ))]}")
-    star_g+=("${glyphs[$(( RANDOM % 6 + 1 ))]}")
-    # 严格模式星点稀疏（约三成点亮），且随机生灭，无像素持续点亮
-    if (( strict )); then star_on+=($(( RANDOM % 10 < 3 ))); else star_on+=(1); fi
-  done
-  local start=$SECONDS elapsed=0 last_min='' clock_art='' batt_text='🔋 电量未知（Termux:API 未就绪）' batt_at=-99
   local -a weekdays=('星期一' '星期二' '星期三' '星期四' '星期五' '星期六' '星期日')
+  # 静态稀疏星点：位置/颜色固定，整场不漂移不生灭（防烧屏靠整屏小步位移+低亮）
+  local -a star_rows
+  local i sx sy
+  for i in {1..36}; do
+    sx=$(( (i * 37) % cols + 1 )); sy=$(( (i * 11) % rows + 1 ))
+    star_rows[sy]+=$'['"${sy};${sx}H"$'[38;2;70;64;110m·[0m'
+  done
+  local start=$SECONDS elapsed=0 last_key='' batt_text='🔋 电量未知（Termux:API 未就绪）' batt_at=-999
+  local -a prev_lines cur_lines art_lines
+  local first=1 hm batt off dx dy motto key clock_art wd date_line pad2 hint_row hint_pad out r line_no art_line pad art_h top
+  local -a bf
   while true; do
     elapsed=$(( SECONDS - start ))
-    local hm; hm="$(date '+%H:%M')"
-    # 字号/布局抖动：随位移周期轮换大/中/小字形，避免同一批子像素反复承压
-    local size_mode=0  # v8.0.1：字号/布局固定居中，不再轮换抖动
-    local dim_lvl; dim_lvl="$(_yomu_standby_dim_level "$elapsed")"
-    local -a dim_colors=('110;100;180' '90;82;150' '70;64;120' '52;48;92')
-    local art_key="${hm}-${size_mode}-${dim_lvl}"
-    if [[ "$art_key" != "$last_min" ]]; then
-      last_min="$art_key"
-      if (( strict )); then
-        # 严格模式大字时钟：空心/低亮填充，绝不高亮彩虹大面积静止
-        if (( size_mode == 2 )); then
-          clock_art="$(printf '%s' "$hm" | sed 's/./& /g')"
-        elif (( size_mode == 1 )) && _yomu_has figlet; then
-          clock_art="$(figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
-        elif _yomu_has toilet; then
-          clock_art="$(toilet -f future "$hm" 2>/dev/null || toilet "$hm" 2>/dev/null || printf '%s' "$hm")"
-        elif _yomu_has figlet; then
-          clock_art="$(figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
-        else
-          clock_art="$hm"
-        fi
-        # 渐进调光：档位越深颜色越暗
-        clock_art="$(printf '%s' "$clock_art" | sed $'s/^/\033[38;2;'"${dim_colors[$(( dim_lvl + 1 ))]}"'m/;s/$/\033[0m/')"
-      elif _yomu_has toilet; then
-        clock_art="$(toilet -f future --gay "$hm" 2>/dev/null || toilet --gay "$hm" 2>/dev/null || printf '%s' "$hm")"
-      elif _yomu_has figlet; then
-        clock_art="$(figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
-      else
-        clock_art="$hm"
-      fi
-    fi
-    if (( elapsed - batt_at >= 30 )); then
+    hm="$(date '+%H:%M')"
+    if (( elapsed - batt_at >= 60 )); then
       batt_at=$elapsed
-      local batt; batt="$(_yomu_standby_battery 2>/dev/null)"
+      batt="$(_yomu_standby_battery 2>/dev/null)"
       if [[ -n "$batt" ]]; then
-        local -a bf=(${=batt}); local pct="${bf[1]}" st="${bf[2]:-未知}"
+        bf=(${=batt}); local pct="${bf[1]}" st="${bf[2]:-未知}"
         case "$st" in
           CHARGING) batt_text="🔋 电量 ${pct}% · 充电中 ⚡" ;;
           FULL) batt_text="🔋 电量 ${pct}% · 已充满 ⚡" ;;
@@ -2201,97 +2391,87 @@ _yomu_standby_nebula() {
         esac
       fi
     fi
-    # 防烧屏多档位移：每 shift_sec 秒整体跳到新落点（安全边距内 dx -6..6/dy -3..3）
-    local off; off="$(_yomu_standby_offset "$elapsed" "$shift_sec")"
-    local dx="${off%% *}" dy="${off#* }"
-    # 纯黑底：OLED 黑像素不发光，既省电又护屏
-    local frame=$'\033[48;2;0;0;0m\033[H\033[2J'
-    # 星点随机生灭：每帧翻转数颗，复活时换新位置
-    local flip
-    for flip in {1..2}; do
-      local fi=$(( RANDOM % 70 + 1 ))
-      star_on[fi]=$(( 1 - star_on[fi] ))
-      if (( star_on[fi] )); then
-        star_x[fi]=$(( RANDOM % cols + 1 ))
-        star_y[fi]=$(( RANDOM % rows + 1 ))
+    off="$(_yomu_standby_offset "$elapsed" "$shift_sec")"
+    dx="${off%% *}"; dy="${off#* }"
+    motto="${mottos[$(( (elapsed / 300) % 5 + 1 ))]}"
+    key="${hm}|${dx}|${dy}|${motto}|${batt_text}"
+    if [[ "$key" != "$last_key" ]]; then
+      last_key="$key"
+      if _yomu_has toilet; then
+        clock_art="$(toilet -f future "$hm" 2>/dev/null || toilet "$hm" 2>/dev/null || printf '%s' "$hm")"
+      elif _yomu_has figlet; then
+        clock_art="$(figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
+      else
+        clock_art="$hm"
       fi
-    done
-    for i in {1..70}; do
-      (( star_on[i] )) || continue
-      local sx=$(( (star_x[i] + elapsed / 4) % cols + 1 ))
-      frame+=$'\033['"${star_y[i]};${sx}H"$'\033[38;2;'"${star_c[i]}m${star_g[i]}"$'\033[0m'
-    done
-    # 流星：每约 17 秒一帧斜掠
-    if (( elapsed % 17 == 0 && elapsed > 0 )); then
-      local mx=$(( RANDOM % (cols - 20) + 10 )) my=$(( RANDOM % 6 + 2 )) k
-      for k in 0 1 2 3 4; do
-        frame+=$'\033['"$(( my + k ));$(( mx - k * 2 ))H"$'\033[38;2;150;125;70m✦\033[0m'
+      art_lines=("${(@f)clock_art}")
+      art_h=${#art_lines}; top=$(( (rows - art_h) / 2 - 2 + dy ))
+      (( top < 2 )) && top=2
+      cur_lines=()
+      for r in {1..$rows}; do cur_lines[r]="${star_rows[r]:-}"; done
+      line_no=$top
+      for art_line in "${art_lines[@]}"; do
+        pad=$(( (cols - ${#art_line}) / 2 + dx )); (( pad < 0 )) && pad=0
+        cur_lines[line_no]=$(printf '%*s' "$pad" '')$'[38;2;90;82;150m'"$art_line"$'[0m'
+        line_no=$(( line_no + 1 ))
       done
+      wd="$(date '+%u')"
+      date_line="$(date '+%Y年%m月%d日') ${weekdays[$wd]}"
+      pad2=$(( (cols - 34) / 2 + dx )); (( pad2 < 0 )) && pad2=0
+      cur_lines[line_no+1]=$(printf '%*s' "$pad2" '')$'[38;2;80;110;130m'"🪐🎀 神楽坂妖夢 · 星云待机"$'[0m'
+      cur_lines[line_no+2]=$(printf '%*s' "$pad2" '')$'[38;2;140;140;160m'"$date_line"$'[0m'
+      cur_lines[line_no+3]=$(printf '%*s' "$pad2" '')$'[38;2;150;90;120m'"$batt_text"$'[0m'
+      cur_lines[line_no+4]=$(printf '%*s' "$pad2" '')$'[38;2;110;100;170m'"✦ $motto ✦"$'[0m'
+      hint_row=$(( rows - 1 + dy ))
+      (( hint_row > rows )) && hint_row=$rows
+      (( hint_row < rows - 2 )) && hint_row=$(( rows - 2 ))
+      hint_pad=$(( dx + 6 )); (( hint_pad < 0 )) && hint_pad=0
+      cur_lines[hint_row]=$(printf '%*s' "$hint_pad" '')$'[38;2;80;90;110m'"任意键唤醒 · 空格/n 切场景"$'[0m'
+      # 增量输出：首帧清屏一次；之后只重写变化行，绝不 [2J
+      out=''
+      (( first )) && out+=$'[48;2;0;0;0m[H[2J'
+      for r in {1..$rows}; do
+        if (( first )) || [[ "${cur_lines[r]}" != "${prev_lines[r]:-}" ]]; then
+          out+=$'['"${r};1H"$'[2K'"${cur_lines[r]}"
+        fi
+      done
+      printf '%s' "$out"
+      prev_lines=("${cur_lines[@]}")
+      first=0
     fi
-    # 占空比：严格模式时钟块周期浮现后消隐，只留稀疏星点，绝大多数时间近纯黑
-    local duty=1 motto_duty=1
-    if (( strict )); then
-      duty="$(_yomu_standby_duty_visible "$elapsed")"
-      motto_duty="$(_yomu_standby_duty_visible $(( elapsed + 10 )) )"
-    fi
-    local -a art_lines=("${(@f)clock_art}")
-    local art_h=${#art_lines} top=$(( (rows - art_h) / 2 - 2 + dy ))
-    (( top < 2 )) && top=2
-    local line_no=$top art_line
-    for art_line in "${art_lines[@]}"; do
-      # 布局落点左/中/右轮换（随字号周期）
-      local pad
-      case "$size_mode" in
-        0) pad=$(( (cols - ${#art_line}) / 2 + dx )) ;;
-        1) pad=$(( 4 + dx )) ;;
-        *) pad=$(( cols - ${#art_line} - 4 + dx )) ;;
-      esac
-      (( pad < 0 )) && pad=0
-      frame+=$'\033['"${line_no};1H"$(printf '%*s' "$pad" '')"$art_line"
-      line_no=$(( line_no + 1 ))
-    done
-    local wd; wd="$(date '+%u')"
-    local date_line; date_line="$(date '+%Y年%m月%d日') ${weekdays[$wd]} $(date '+%H:%M:%S')"
-    local motto="${mottos[$(( (elapsed / 60) % 5 + 1 ))]}"
-    local pad2=$(( (cols - 34) / 2 + dx )); (( pad2 < 0 )) && pad2=0
-    if true; then
-      frame+=$'\033['"$(( line_no + 1 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;80;110;130m'"🪐🎀 神楽坂妖夢 · 星云待机"$'\033[0m'
-      frame+=$'\033['"$(( line_no + 2 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;140;140;160m'"$date_line"$'\033[0m'
-      frame+=$'\033['"$(( line_no + 3 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;150;90;120m'"$batt_text"$'\033[0m'
-    fi
-    if true; then
-      frame+=$'\033['"$(( line_no + 4 ));1H"$(printf '%*s' "$pad2" '')$'\033[38;2;110;100;170m'"✦ $motto ✦"$'\033[0m'
-    fi
-    local hint_row=$(( rows + dy ))
-    (( hint_row > rows )) && hint_row=$rows
-    (( hint_row < rows - 3 )) && hint_row=$(( rows - 3 ))
-    local hint_pad=$(( dx + 6 )); (( hint_pad < 0 )) && hint_pad=0
-    frame+=$'\033['"${hint_row};1H"$(printf '%*s' "$hint_pad" '')$'\033[38;2;80;90;110m'"任意键唤醒 · 空格/n 切场景"$'\033[0m'
-    printf '%s' "$frame"
     sleep 1
   done
 }
-# 系统仪表盘场景：低频刷新（5 秒），纯本地信息
+# 系统仪表盘场景（v8.2.3 安稳）：增量重绘、30 秒低频、无秒级跳动
 _yomu_standby_dashboard() {
-  local start=$SECONDS shift_sec="${YOMU_STANDBY_SHIFT_SEC:-45}"
+  local start=$SECONDS shift_sec="${YOMU_STANDBY_SHIFT_SEC:-60}"
+  (( shift_sec < 60 )) && shift_sec=60
+  local -a prev_lines cur_lines
+  local first=1 batt off dx dy pad top out r
   while true; do
-    local batt; batt="$(_yomu_standby_battery 2>/dev/null)"
-    # 防烧屏：仪表盘标签整体多档位移，纯黑底低亮
-    local off; off="$(_yomu_standby_offset $(( SECONDS - start )) "$shift_sec")"
-    local dx="${off%% *}" dy="${off#* }"
-    local pad=$(( dx + 6 )); (( pad < 0 )) && pad=0
-    local top_pad=$(( dy + 3 )); (( top_pad < 0 )) && top_pad=0
-    printf '\033[48;2;0;0;0m\033[H\033[2J'
-    local _i; for _i in $(seq 1 $top_pad 2>/dev/null); do printf '\n'; done
-    printf '%*s\033[38;2;160;100;140m🪐🎀 神楽坂妖夢 · 星云仪表盘\033[0m\n\n' "$pad" ''
-    printf '%*s\033[38;2;90;130;150m🕰 %s\033[0m\n' "$pad" '' "$(date '+%Y年%m月%d日 %H:%M:%S %A')"
-    [[ -n "$batt" ]] && printf '%*s🔋 电量 %s%% · %s\n' "$pad" '' "${batt%% *}" "$(printf '%s' "$batt" | awk '{print $2}')"
-    printf '%*s⏱ 运行 %s\n' "$pad" '' "$(uptime 2>/dev/null | sed 's/^ *//')"
-    printf '%*s💾 存储 %s\n' "$pad" '' "$(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print "已用 "$3" / 共 "$2"（"$5"）"}')"
-    printf '%*s🌐 地址 %s\n' "$pad" '' "$(ip -brief address 2>/dev/null | awk '$2=="UP" {print $1" "$3}' | head -n 2 | tr '\n' ' ')"
-    printf '\n%*s\033[38;2;110;100;170m✦ 星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 ✦\033[0m\n' "$pad" ''
-    printf '%*s\033[38;2;80;90;110m任意键唤醒 · 空格/n 切场景\033[0m\n' "$pad" ''
-    sleep 5
+    batt="$(_yomu_standby_battery 2>/dev/null)"
+    off="$(_yomu_standby_offset $(( SECONDS - start )) "$shift_sec")"
+    dx="${off%% *}"; dy="${off#* }"
+    pad=$(( dx + 6 )); (( pad < 0 )) && pad=0
+    top=$(( dy + 3 )); (( top < 1 )) && top=1
+    cur_lines=()
+    cur_lines[top]=$(printf '%*s' "$pad" '')$'[38;2;160;100;140m🪐🎀 神楽坂妖夢 · 星云仪表盘[0m'
+    cur_lines[top+2]=$(printf '%*s' "$pad" '')$'[38;2;90;130;150m🕰 '"$(date '+%Y年%m月%d日 %H:%M %A')"$'[0m'
+    [[ -n "$batt" ]] && cur_lines[top+3]=$(printf '%*s' "$pad" '')"🔋 电量 ${batt%% *}% · $(printf '%s' "$batt" | awk '{print $2}')"
+    cur_lines[top+4]=$(printf '%*s' "$pad" '')"💾 存储 $(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print "已用 "$3" / 共 "$2"（"$5"）"}')"
+    cur_lines[top+6]=$(printf '%*s' "$pad" '')$'[38;2;110;100;170m✦ 星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 ✦[0m'
+    cur_lines[top+7]=$(printf '%*s' "$pad" '')$'[38;2;80;90;110m任意键唤醒 · 空格/n 切场景[0m'
+    out=''
+    (( first )) && out+=$'[48;2;0;0;0m[H[2J'
+    for r in {1..40}; do
+      if (( first )) || [[ "${cur_lines[r]:-}" != "${prev_lines[r]:-}" ]]; then
+        [[ -n "${cur_lines[r]:-}${prev_lines[r]:-}" ]] && out+=$'['"${r};1H"$'[2K'"${cur_lines[r]:-}"
+      fi
+    done
+    printf '%s' "$out"
+    prev_lines=("${cur_lines[@]}")
+    first=0
+    sleep 30
   done
 }
 # 启动单个场景子进程，输出 PID；外部命令 exec 直达，函数场景子 shell 陷阱清理
@@ -2308,7 +2488,7 @@ _yomu_standby_launch() {
       pipes) if _yomu_has pipes.sh; then exec pipes.sh; else exec pipes; fi ;;
       bonsai) exec cbonsai -l -t 0.05 -w 8 ;;
       peaclock) exec peaclock ;;
-      ttyclock) exec tty-clock -s -S -c -C 5 ;;
+      ttyclock) exec tty-clock -S -c -C 5 ;;
       nyan) exec nyancat ;;
       hollywood) exec hollywood ;;
       cava) exec cava ;;
@@ -2351,9 +2531,9 @@ _yomu_standby_stop_scene() {
   # 防烧屏生效参数（v8.0.1）：小步慢位移+慢轮换，画面安稳；充电不放宽降亮
   local eff_shift="$_sb_shift_sec" eff_cap=$(( _sb_cap_min * 60 ))
   # v8.0.1 降噪：严格模式只降亮/护屏，不再加速位移与轮换；安稳下限强制生效
-  (( eff_shift < 45 )) && eff_shift=45
-  (( rotate_sec < 120 )) && rotate_sec=120
-  (( eff_cap < 300 )) && eff_cap=300
+  (( eff_shift < 60 )) && eff_shift=60
+  (( rotate_sec < 600 )) && rotate_sec=600
+  (( eff_cap < 600 )) && eff_cap=600
   [[ "${YOMU_STANDBY_SHIFT_SEC:-}" == <-> ]] && eff_shift="$YOMU_STANDBY_SHIFT_SEC"
   [[ "${YOMU_STANDBY_CAP_SEC:-}" == <-> ]] && eff_cap="$YOMU_STANDBY_CAP_SEC"
   local black_every=$(( _sb_black_every_min * 60 )) black_sec="$_sb_black_sec"
@@ -2630,7 +2810,8 @@ _yomu_standby_show() {
   command cat <<设置
 🪐🎀 Yōmu 星云待机设置（配置：$(_yomu_standby_conf_file)）
  自动待机：$onoff_auto（空闲 $_sb_idle_min 分钟进入；SSH 会话默认不自动待机）
- 场景轮换：每 $_sb_rotate_sec 秒（场景：$_sb_scenes）
+ 场景轮换：每 $_sb_rotate_sec 秒（生效场景：$_sb_scenes；高闪场景默认移出轮换，手动单选仍可用）
+ 安稳模式 calm：$( (( ${_sb_calm:-1} )) && echo 开 || echo 关 )（开=增量重绘不整屏清屏/黑屏呼吸与棋盘刷新与亮度跳变关/位移≥60秒/轮换≥600秒；生效值即本页数值）
  唤醒锁 wake-lock：$onoff_wake（防系统杀待机，退出自动释放）
  低电量守护：≤ $_sb_low_batt% 且未充电自动退出（0=关）
  tmux 锁屏待机：$onoff_tmux（lock-command 指向待机，默认关）
@@ -2854,7 +3035,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   if [[ -f "$HOME/.config/yomu-termux/安装编程代理.sh" ]]; then
     bash "$HOME/.config/yomu-termux/安装编程代理.sh" --aider-only \
       && echo '✓ aider 已升级（Python 版本适配隔离路径）。' \
-      || echo '⚠ aider 升级失败，真实报错见上方尾行，保留现有版本。'
+      || echo '⚠ aider 升级失败，真实报错尾行已落盘 logs/，清单内嵌最后5行，保留现有版本。'
   fi
   if _yomu_has npm; then
     local spec cmd pkg_name
@@ -2892,7 +3073,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.2.2'
+YOMU_TERMUX_VERSION='8.2.3'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -4489,6 +4670,7 @@ SSH体检() {
   真要重置，手动输入 termux-reset 并看清英文确认再决定。
 说明
 }
+导出诊断() { 日志导出; }
 日志导出() {
   local dest_base
   if _yomu_storage_ok; then dest_base="$HOME/storage/downloads"; else dest_base="$HOME"; fi
@@ -4505,7 +4687,8 @@ SSH体检() {
   } > "$stage/概况.txt"
   local f
   for f in "$HOME/.config/yomu-termux/安装失败清单.txt" "$HOME/.config/yomu-termux/version.txt" \
-           "$HOME/.config/yomu-termux/boot.log" "$HOME/.config/yomu-termux/ollama.log"; do
+           "$HOME/.config/yomu-termux/boot.log" "$HOME/.config/yomu-termux/ollama.log" \
+           "$HOME"/.config/yomu-termux/logs/*.log; do
     [ -f "$f" ] && tail -n 200 "$f" > "$stage/$(basename "$f")" 2>/dev/null
   done
   # 脱敏红线：只打包上面白名单，绝不含 ~/.ssh、token、ota.conf 原文与私钥。
@@ -4578,7 +4761,7 @@ SSH体检() {
 中文帮助() {
   command cat <<'帮助'
 🎀 Yōmu Termux 刚需体检版 v8.2 · 中文命令（英文/拼音兜底在右侧）
-  星云            yomu / xingyun        toilet 渐变横幅 + 中文系统卡
+  星云/首页       yomu / xingyun        全屏仪式首页：星云主视觉+单栏系统卡
   仪式            ritual / yishi        横幅 + 系统卡 + 2 秒星雨（可中断）
   深渊            abyss / shenyuan      五神轮换+巨眼睁开+cmatrix 深渊，Ctrl+C 退出
   五神图鉴        god-codex / wushen    五邪神原创剪影图鉴+低语文案
@@ -4858,6 +5041,8 @@ alias fortune-cn='幸运语'
 alias yomu-repair='补回组件'
 alias buhuizujian='补回组件'
 alias yomu-failures='查看失败清单'
+alias yomu-diag='导出诊断'
+alias daochuzhenduan='导出诊断'
 alias yomu-net='网络诊断'
 alias wangluozhenduan='网络诊断'
 alias yomu-games='游戏菜单'
@@ -5017,7 +5202,6 @@ if [[ -o interactive && -z "${YOMU_TERMUX_BANNER_SHOWN:-}" ]]; then
   export YOMU_TERMUX_BANNER_SHOWN=1
   星云
   _yomu_ota_auto_check
-  printf '\033[38;2;244;114;182m输入「中文帮助」或 yomu-help 查看全部命令；输入「深渊」或 abyss 凝视深渊。\033[0m\n'
 fi
 EOF
 if command -v zsh >/dev/null 2>&1 && ! zsh -n "$HOME/.zshrc" 2>/dev/null; then
@@ -5266,30 +5450,38 @@ if [ ! -f "$config_dir/standby.conf" ]; then
 # 防烧屏最高优先级：仪式感不以牺牲设备为代价
 auto=1
 idle_min=5
-rotate_sec=300
+rotate_sec=600
 wakelock=1
 low_batt=15
 tmux_lock=0
-scenes=nebula,matrix,starrain,pipes,aquarium,bonsai,peaclock,ttyclock,dashboard,nyan,hollywood
+scenes=nebula,peaclock,ttyclock,dashboard
 strict=1
-shift_sec=45
-cap_min=5
-black_every_min=30
+shift_sec=60
+cap_min=10
+black_every_min=0
 black_sec=20
 max_hours=2
-brightness=1
+brightness=0
 brightness_low=25
 brightness_restore=160
 exposure_min=60
 temp_max=45
-refresh=1
+refresh=0
 refresh_every_min=60
+calm=1
 EOF_STANDBY
-  ok_msg "星云待机默认配置已写入：空闲 5 分钟自动待机、防烧屏严格模式开、黑屏呼吸开"
+  ok_msg "星云待机默认配置已写入：空闲 5 分钟自动待机、安稳模式开（防跳闪）、黑屏呼吸关"
 else
-  # v8.0.1 降噪迁移：仅把 v8.0.0 旧默认（轮换60/位移45/棋盘30）改安稳值，用户自改值不动
-  sed -i 's/^rotate_sec=60$/rotate_sec=300/; s/^shift_sec=45$/shift_sec=60/; s/^refresh_every_min=30$/refresh_every_min=60/' "$config_dir/standby.conf"
-  ok_msg "检测到已有待机配置，保留用户设置（旧默认已迁移为安稳待机）：$config_dir/standby.conf"
+  # v8.2.3 安稳迁移：覆盖所有旧默认组合（轮换60/300、位移45、封顶5、黑屏30、
+  # 刷新/亮度开、含高闪场景），与运行时生效下限双保险；calm=0 显式保留旧行为
+  if ! grep -q '^calm=0$' "$config_dir/standby.conf" 2>/dev/null; then
+    sed -i -E 's/^rotate_sec=(60|300)$/rotate_sec=600/; s/^shift_sec=45$/shift_sec=60/; s/^cap_min=5$/cap_min=10/; s/^black_every_min=30$/black_every_min=0/; s/^refresh=1$/refresh=0/; s/^brightness=1$/brightness=0/' "$config_dir/standby.conf"
+    if grep -Eq '^scenes=.*(matrix|starrain|pipes|aquarium|bonsai|nyan|hollywood|cava)' "$config_dir/standby.conf"; then
+      sed -i 's/^scenes=.*/scenes=nebula,peaclock,ttyclock,dashboard/' "$config_dir/standby.conf"
+    fi
+    grep -q '^calm=' "$config_dir/standby.conf" || printf 'calm=1\n' >> "$config_dir/standby.conf"
+  fi
+  ok_msg "检测到已有待机配置，已迁移为安稳待机（生效值见「待机设置 显示」）：$config_dir/standby.conf"
 fi
 
 cat > "$config_dir/boot-example.sh" <<'EOF_BOOT'
@@ -5324,6 +5516,7 @@ cat > "$config_dir/安装Debian简体中文.sh" <<'EOF_DEBIAN'
 #!/data/data/com.termux/files/usr/bin/bash
 # Yōmu proot Debian 完整简体中文一键模块（单次尝试，失败不重试）
 set -u
+mkdir -p "$HOME/.config/yomu-termux/logs"; exec > >(tee -a "$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-debian模块.log") 2>&1
 command -v proot-distro >/dev/null 2>&1 || timeout -k 10 900 pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 
 # v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
@@ -5354,22 +5547,39 @@ install_debian_rootfs() {
       rm -f "$cache"; return 1
     fi
     echo "✓ $label rootfs SHA-256 校验通过。" >&2
-    printf '%s\n' "$cache"
+    printf '%s|%s\n' "$cache" "$sha"
   }
-  local cache='' strip_opt=0 src_label=''
-  if cache="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+  local cache='' cache_sha='' strip_opt=0 src_label='' _lxc_out=''
+  if _lxc_out="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
+    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
     src_label='清华TUNA lxc镜像'
-  elif cache="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+  elif _lxc_out="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
+    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
     src_label='南大NJU lxc镜像'
   else
-    echo "⚠ 大陆 lxc 镜像均失败，兜底官方 GitHub rootfs（大陆直连可能不通）……"
+    # 下载阶段失败与安装阶段失败分开报；再试 gh-proxy 加速官方 rootfs（2026-12 实测可用，校验靠 proot-distro 插件 SHA）
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，试 gh-proxy 加速官方 GitHub rootfs……" >&2
+    _pd_plugin="$PREFIX/etc/proot-distro/debian.sh"
+    _pd_url="$(grep -oE "https://github.com/[^\"']+\.tar\.(xz|gz)" "$_pd_plugin" 2>/dev/null | head -n 1)"
+    _pd_sha="$(grep -oE '[0-9a-f]{64}' "$_pd_plugin" 2>/dev/null | head -n 1)"
+    if [ -n "$_pd_url" ]; then
+      cache="$cache_dir/debian-official-rootfs.tar.xz"; cache_sha="$_pd_sha"; src_label='gh-proxy官方rootfs'
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-official-rootfs.tar.xz "https://gh-proxy.com/$_pd_url" >&2 \
+        || curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "https://gh-proxy.com/$_pd_url" >&2 || cache=''
+      if [ -n "$cache" ] && [ -n "$cache_sha" ] && ! printf '%s  %s\n' "$cache_sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+        echo "✗ gh-proxy rootfs SHA-256 校验不符，删除坏文件。" >&2; rm -f "$cache"; cache=''
+      fi
+    fi
+    if [ -z "$cache" ]; then
+    echo "⚠ 下载阶段：gh-proxy 亦失败，兜底官方 GitHub 直连（大陆可能不通）……"
     if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
     command cat "$log_file"
-    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
+    fi
   fi
-  # lxc rootfs 文件在包根目录（strip=0）；先 proot-distro 本地包，失败手动解包。
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 proot-distro install debian > "$log_file" 2>&1 \
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段……"（strip=0）；先 proot-distro 本地包，失败手动解包。
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT="$([ "$src_label" = gh-proxy官方rootfs ] && echo 1 || echo 0)" proot-distro install debian > "$log_file" 2>&1 \
      && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
     command cat "$log_file"; rm -f "$log_file"
     echo "✓ Debian 已从 $src_label 安装。"
@@ -5379,14 +5589,22 @@ install_debian_rootfs() {
   echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
   local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
   rm -rf "$dest"; mkdir -p "$dest"
-  if tar -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
+  # 手动解包：跳过设备节点（无 root mknod 必失败）、延迟目录权限恢复；strip 与源一致
+  _strip=0; [ "$src_label" = gh-proxy官方rootfs ] && _strip=1
+  if tar --strip-components="$_strip" --exclude='./dev/*' --exclude='dev/*' --delay-directory-restore -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
     # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
     rm -f "$dest/etc/resolv.conf"
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
-    echo "✓ Debian 手动解包完成（源：$src_label）。"
-    rm -f "$log_file"; return 0
+    mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
+    # 真正可登录验证：proot 直登不依赖 proot-distro 注册
+    if proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root /bin/bash -lc 'echo yomu-debian-ok' >>"$log_file" 2>&1 && grep -q yomu-debian-ok "$log_file"; then
+      printf 'manual\n' > "$HOME/.config/yomu-termux/debian-manual-login"
+      echo "✓ Debian 手动解包完成且 proot 直登验证通过（源：$src_label；入口「Debian」自动走直登包装）。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "✗ Debian 解包完成但 proot 直登验证失败（尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
   fi
-  echo "✗ Debian 解包失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+  echo "✗ Debian 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
 }
 
@@ -5394,7 +5612,7 @@ if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
   echo '✓ Debian 已安装，跳过下载。'
 else
   echo '🎀 下载 Debian rootfs（官方直连→断点续传多源）……'
-  install_debian_rootfs || { echo '✗ Debian 安装失败，真实报错见上方尾行；大陆直连 GitHub 不通时开代理后重跑。'; exit 1; }
+  install_debian_rootfs || { echo '✗ Debian 安装失败，真实报错尾行已落盘 logs/，清单内嵌最后5行；大陆直连 GitHub 不通时开代理后重跑。'; exit 1; }
 fi
 echo '🎀 生成简体中文 locale……'
 proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh' \
@@ -5466,6 +5684,10 @@ yomu_timeout 900 '修复未配置软件包' dpkg --configure -a --force-confold 
 yomu_timeout 900 '修复损坏依赖' apt-get --fix-broken install -y "${apt_opts[@]}" || echo '⚠ fix-broken 未完全成功，继续逐个补回。'
 remaining=0
 repaired=0
+log_dir="$HOME/.config/yomu-termux/logs"; mkdir -p "$log_dir"
+repair_run_log="$log_dir/$(date +%Y%m%d-%H%M%S)-补回组件.log"
+exec > >(tee -a "$repair_run_log") 2>&1
+echo "🎀 本次补回日志：$repair_run_log"
 while IFS='|' read -r status kind name reason next_step; do
   case "$status" in
     失败|跳过) ;;
@@ -5513,7 +5735,7 @@ while IFS='|' read -r status kind name reason next_step; do
           command cat "$repair_log"; ok=1; echo "✓ $name 已从 $mirror_name 补回，后续沿用该源。"; break
         fi
         command cat "$repair_log"
-        echo "⚠ $name 在 $mirror_name 失败（报错尾行：$(tail -n 2 "$repair_log" | tr '\n|' '  ' | cut -c1-200)），换下一源……"
+        echo "⚠ $name 在 $mirror_name 失败（报错尾行：$(tail -n 2 "$repair_log" | tr '\n|' '  ' | cut -c1-500)），换下一源……"
       done
       rm -f "$repair_log"
       ;;
@@ -5539,7 +5761,7 @@ while IFS='|' read -r status kind name reason next_step; do
     remaining=$((remaining + 1))
         clean_reason="$(printf '%s' "$reason" | sed -E 's/^(补回重试仍未成功（原原因：|补回未成功：)+//')"
     while [ "${clean_reason%）}" != "$clean_reason" ]; do clean_reason="${clean_reason%）}"; done
-    printf '%s|%s|%s|%s|%s\n' "$status" "$kind" "$name" "补回未成功：$clean_reason" "$next_step" >> "$tmp_file"
+    printf '%s|%s|%s|%s|%s\n' "$status" "$kind" "$name" "补回未成功：$clean_reason（真实尾行：$(tail -n 5 "$repair_run_log" | tr '\n|' ' ⏎ ' | cut -c1-600)；日志：$repair_run_log）" "$next_step" >> "$tmp_file"
     echo "⚠ 仍未补回，已保留在清单：$name"
   fi
 done < "$failure_file"
@@ -5845,6 +6067,7 @@ cat > "$config_dir/安装编程代理.sh" <<'EOF_AGENT'
 # 大陆网络：pip/npm 走已配置大陆镜像装本体；Claude/OpenAI/Google 服务直连通常不可达，
 # 需用户自备合规网络环境。opencode/aider 可接本地 Ollama 完全离线。
 set -u
+mkdir -p "$HOME/.config/yomu-termux/logs"; exec > >(tee -a "$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-aider模块.log") 2>&1
 fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
 
 # v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
@@ -5861,10 +6084,10 @@ install_aider() {
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)）"
+    echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），双路径隔离安装……"
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Debian/Alpine/原生 uv）……"
   local debian_tail='' native_tail=''
   # 路径一：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
@@ -5876,7 +6099,7 @@ install_aider() {
       apt-get install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
       [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
       export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-      export UV_PYTHON_INSTALL_MIRROR=https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download
+      export UV_PYTHON_INSTALL_MIRROR=https://gh-proxy.com/https://github.com/astral-sh/python-build-standalone/releases/download
       "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat \
         || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
       "$HOME/.local/bin/aider" --version
@@ -5889,14 +6112,42 @@ install_aider() {
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    debian_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
-    echo "⚠ 路径一失败（尾行：$debian_tail），试路径二……"
+    debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径一失败（尾行：$debian_tail），试下一路径……"
   else
     debian_tail='proot Debian 尚未安装'
-    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试路径二……"
+    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试下一路径……"
   fi
-  # 路径二：Termux 原生 uv（官方 main 源）隔离
-  echo "✦ 路径二：Termux 原生 uv 隔离……"
+  # 路径二（可靠）：Alpine 已默认装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
+  local alpine_tail=''
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
+    echo "✦ 路径二：proot Alpine 内 Python 3.12 + uv 隔离……"
+    if proot-distro login alpine -- sh -lc '
+      set -e
+      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
+      apk --timeout 30 update
+      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
+      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login alpine -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径二 Alpine Python 3.12 + uv），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径二 Alpine 失败（尾行：$alpine_tail），试路径三……"
+  else
+    alpine_tail='proot Alpine 尚未安装'
+    echo "⚠ 路径二跳过：Alpine 未装，试路径三……"
+  fi
+  # 路径三：Termux 原生 uv（官方 main 源）隔离
+  echo "✦ 路径三：Termux 原生 uv 隔离……"
   if ! command -v uv >/dev/null 2>&1; then
     timeout -k 10 600 pkg install -y uv > "$log_file" 2>&1 || true
   fi
@@ -5904,21 +6155,21 @@ install_aider() {
     if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
       command cat "$log_file"
-      echo "✓ aider 已隔离安装（路径二原生 uv + Python 3.12），命令 aider 可用。"
+      echo "✓ aider 已隔离安装（路径三原生 uv + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
-    native_tail="$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
+    native_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
   else
     native_tail='原生 uv 安装失败'
   fi
-  echo "✗ aider 双路径均失败。路径一（Debian）尾行：$debian_tail；路径二（原生 uv）尾行：$native_tail"
+  echo "✗ aider 三路径均失败。路径一（Debian）尾行：$debian_tail；路径二（Alpine）尾行：$alpine_tail；路径三（原生 uv）尾行：$native_tail"
   echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
   rm -f "$log_file"; return 1
 }
 
 if install_aider; then echo '✓ aider 就绪（aider --model ollama_chat/模型名 可离线用）'; aider_ok=1
-else echo '✗ aider 失败（真实报错见上方尾行）'; aider_ok=0; fi
+else echo '✗ aider 失败（真实报错尾行已落盘 logs/，清单内嵌最后5行）'; aider_ok=0; fi
 [ "${1:-}" = '--aider-only' ] && exit $((1 - aider_ok))
 echo '🪐🎀 编程代理安装（逐个失败隔离，绝不预置密钥/账号）'
 cat <<'说明'
@@ -6083,12 +6334,30 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：选源熔断版 v8.2.2 主安装器（完整包含 v8.2.1，版本 8.2.2）
+- `yomu-termux-install.sh`：待机安稳版 v8.2.3 主安装器（完整包含 v8.2.2，版本 8.2.3）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.2.3 待机安稳版（真机跳闪根治，本地待发布）
+- 根因清单：星云时钟每秒整屏清屏重画+星点漂移生灭+流星+秒级日期行；默认轮换含
+  cmatrix/星雨/管道/水族馆/盆景/彩虹猫/好莱坞等高闪场景；黑屏呼吸/棋盘刷新/
+  系统亮度压低的可见跳变；旧 standby.conf 迁移只命中精确旧值；zsh 循环内重复
+  local 声明把变量值每秒打印到画面。
+- 修复：星云时钟与仪表盘增量重绘（首帧清屏一次，之后只写变化行，星点静态低亮、
+  时钟分钟级、铭文 5 分钟轮换）；默认轮换只留星云时钟/时钟/大字时钟/仪表盘，
+  高闪场景手动单选仍可用；安稳模式 calm 默认开，黑屏呼吸/棋盘刷新/亮度跳变关、
+  位移≥60 秒、轮换≥600 秒、封顶≥10 分钟，运行时生效下限+安装迁移双保险，
+  「待机设置 显示」即生效值；光标隐藏与备用屏保持。
+- 量化模拟：pty 采样星云时钟 8 秒，首帧后输出 0 字节、整屏清屏仅首帧 1 次。
+- 剩余两失败集中修（本地待统一发布）：失败清单内嵌真实尾行 5 行+退出码+日志路径，
+  补回/模块全程 tee 到 ~/.config/yomu-termux/logs/，新增「导出诊断」打包脱敏日志；
+  Debian 补 PD_OVERRIDE_TARBALL_SHA256（新版 proot-distro 缺失会 unbound variable）、
+  gh-proxy 加速官方 rootfs 源、下载/安装分阶段报错、手动解包跳设备节点+proot 直登
+  验证与「Debian」直登包装；aider 新增 Alpine 路径（apk python3 3.12.x+community uv）
+  为可靠第二路径，三路径任一成功即成、失败透传三路尾行。
 
 ## v8.0.1 修复（真机反馈）
 - 待机降噪：防烧屏改为整屏同步小步位移（每 60 秒挪 1 格，dx ±2/dy ±1）、
@@ -6171,6 +6440,11 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 ## 死线二：仪式感拉满
 - 简体中文、Maple Mono NF CN、蓝紫星云配色、toilet 渐变横幅、中文系统卡、双行蝴蝶结
   提示符、深渊/星雨/水族馆动画（命令触发、Ctrl+C 可中断）全部保留不降级。
+- v8.2.3 首页仪式上限：启动全屏原创星云主视觉（星云环星球/蝴蝶结/巨眼半睁）、
+  YŌMU 方块渐变大字标、铭文标语、时段中文问候、五神每日轮换守护、星轨边框；
+  单栏紧凑中文系统卡（真实剩余储存、局域网一条、长值截断），竖屏/横屏/tmux
+  按列宽分档绝不折行；底部快捷命令行、失败未清与 OTA 新版提醒；巨眼一眨
+  短促开场可关（YOMU_HOME_ANIM=0）。「星云/首页/系统信息」随时重看。
 - 新增层全部接中文入口：上限菜单/上限地图/桌面菜单/发行版菜单/服务菜单/模拟器菜单/
   硬件菜单/游戏菜单/仪式菜单，英文与拼音兜底齐全，中文帮助同步更新。
 - Widget 快捷脚本同步新增：上限菜单、游戏菜单、网络诊断、补回组件、酒馆。

@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.2.2 选源熔断版 / Mirror-Fuse Edition · Latest
+## v8.2.3 待机安稳版 / Calm-Standby Edition · Latest
+
+三修合一（真机反馈根治）：待机跳闪根治（增量重绘、安稳场景默认轮换、calm=1 安稳模式、旧配置迁移全覆盖）；Debian/aider 根治（补 PD_OVERRIDE_TARBALL_SHA256、大陆 lxc 镜像+gh-proxy 加速源、手动解包 proot 直登兜底、aider Alpine 第三路径、失败清单内嵌真实尾行+「导出诊断」）；首页仪式重做（原创星云主视觉、五神按日守护、时段问候、单栏系统卡零折行、真实剩余储存、四档宽度自适应）。Three real-device fixes: standby flicker eliminated (incremental redraw, calm scenes/mode, full config migration); Debian/aider fixed (tarball SHA override, mainland mirrors, direct-login fallback, Alpine aider path, embedded error tails); home-screen ritual rebuilt (original nebula artwork, daily guardian, single-column card, zero wrapping at four widths).
+
+## v8.2.2 选源熔断版 / Mirror-Fuse Edition
 
 真机卡死紧急修复：测速改测 Packages.gz 索引实际拉取；每源心跳守护+90 秒超时自动换源；apt 持久超时配置（15 秒/重试 1 次）全链路生效；所有长耗时网络步骤心跳+熔断（预检升级/包组安装/补回换源/Debian 下载/酒馆 git·npm/插件/aider/OTA·模型下载/网络诊断），git 低速判死，画面绝不静止挂死。Real-device freeze hotfix: probing fetches the actual Packages.gz index; per-mirror heartbeat with 90s auto-switch; persistent apt timeouts across installer/repair/upgrade/modules; heartbeat+fuse on every long network step with global git low-speed kill — the screen never hangs silently.
 
