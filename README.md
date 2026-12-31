@@ -6,9 +6,9 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.0.1 / Latest
+## v8.1.0 深渊仪式版 / Abyss Ritual Edition · Latest
 
-待机防烧屏降噪（小步慢位移、慢轮换、不消隐）+ 补回组件三失败根治（换源轮换 / Debian 断点续传 / aider Python 3.12 隔离）。Calmed standby burn-in protection + repair fixes for mirror rotation, Debian resumable download, and aider Python 3.12 isolation.
+安装全程仪式（开场五神剪影+巨眼睁开+铭文逐字、安装中星轨进度/触手巨眼守护并行动画、终幕五神环绕星云爆发，全部原创字符画）+ 刚需仪表（进度百分比、剩余储存、已用时/预计剩余、当前源）+ 五神图鉴/巨眼窥视命令 + 中文化拉满。Ritual throughout the install (opening god silhouettes, opening eye, inscription; star-orbit progress with guardian animations; nebula-burst finale — all original character art), resident dashboard (progress %, remaining storage, elapsed/ETA, mirror), five-god codex and eye-gaze commands, full Simplified-Chinese output.
 
 ## 内容 / Contents
 

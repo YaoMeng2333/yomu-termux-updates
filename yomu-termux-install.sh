@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · OTA前沿版 v8（完整包含 v1/v2/v3/v4/v5/v6/v7）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 深渊仪式版 v8.1（完整包含 v1-v8.0.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.0.1"
+YOMU_VERSION="8.1.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -20,15 +20,236 @@ gold='\033[38;2;251;191;36m'
 red='\033[38;2;248;113;113m'
 reset='\033[0m'
 
-section() { printf "\n${pink}🎀 %s${reset}\n" "$1"; }
+# ===== v8.1 深渊仪式引擎：全程仪式 + 刚需仪表（全部第一方原创字符画）=====
+# 星球是秩序，星云是浪漫，克苏鲁是深渊。五邪神仅取剪影意象原创绘制，零拷贝原作图。
+# 强特效只在安装仪式与用户主动触发的深渊/图鉴/巨眼模式；待机默认安稳（v8.0.1 教训）。
+export LANG="${LANG:-zh_CN.UTF-8}" LANGUAGE="${LANGUAGE:-zh_CN:zh:en_US:en}" LC_MESSAGES="${LC_MESSAGES:-zh_CN.UTF-8}"
+ritual_start_epoch="$(date +%s)"
+ritual_pct=0
+ritual_stage_name="仪式序幕"
+ritual_guardian_idx=0
+ritual_group_done=0
+ritual_whisper_idx=0
+ritual_god_names=("克苏鲁" "黄衣之王哈斯塔" "克图格亚" "奈亚拉托提普" "犹格索托斯")
+ritual_whispers=(
+  "低语：星轨正在对齐，触手在边缘蠕动……"
+  "低语：巨眼半睁，注视着每一次写入……"
+  "低语：黄衣的褶皱里，进度如潮汐推进……"
+  "低语：火焰之神守着缓存，星云在汇聚……"
+  "低语：千面之神窃笑，镜像在大陆彼端回应……"
+  "低语：光球门扉微启，万物归一，一即万物……"
+)
+ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
+ritual_pause() {
+  # $1=秒。任意键跳过整段仪式（返回 1）；无 tty 时直接睡满（模拟可测）。
+  if ritual_enabled && [ -r /dev/tty ]; then
+    local _k=""
+    if IFS= read -r -s -n 1 -t "$1" _k < /dev/tty 2>/dev/null; then
+      ritual_skip=1
+      return 1
+    fi
+    return 0
+  fi
+  sleep "$1"
+}
+ritual_skip=0
+ritual_god_art() {
+  case "$1" in
+    0) printf '%s\n' '        .-~~~~-.' '       /  o  o  \' '      |   ~~~~   |   克苏鲁 · 触手之主' '   ~~~~\  ||||  /~~~~' '  ~~~~~~\/~~~~\/~~~~~~' ;;
+    1) printf '%s\n' '         /\' '        /  \' '       / /\ \' '      / /  \ \   黄衣之王哈斯塔 · 黄衣褶皱' '     /_/____\_\' '    ~~~~~~~~~~~~' ;;
+    2) printf '%s\n' '        (  )' '       ) )( (' '      (  \/  )   克图格亚 · 活火焰' '       \/\/\/' '      ~~~~~~~~' ;;
+    3) printf '%s\n' '       .-~~~~-.' '      /  ^  ^  \' '      |  \____/  |  奈亚拉托提普 · 千面窃笑' '       \  ~~~~  /' '        `-....-`' ;;
+    *) printf '%s\n' '      o   .   o' '    .   .-""-.   .' '   o   /  ✦✦  \   o  犹格索托斯 · 光球门扉' '    .   `-..-`   .' '      o   .   o' ;;
+  esac
+}
+ritual_eye_art() {
+  # $1=0 闭合 1 半睁 2 全睁（瞳孔位置随 $2 左右窥视）
+  local pupil="${2:-◉}"
+  case "$1" in
+    0) printf '%s\n' '          .-~~~~~~~~-.' '       .~   ~~~~~~~~   ~.' '        `-..________..-`   巨眼闭合' ;;
+    1) printf '%s\n' '          .-~~~~~~~~-.' "       .~     ${pupil}       ~.   巨眼半睁" '        `-..________..-`' ;;
+    *) printf '%s\n' '          .-~~~~~~~~-.' '       .~   .-~~~~-.   ~.' "      (     (   ${pupil}    )     )  巨眼全睁 · 深渊凝视" '       `~   `-....-`   ~`' '          `-~~~~~~~~-`' ;;
+  esac
+}
+ritual_free_space() {
+  local kb
+  kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+  printf '%s' "$kb"
+}
+ritual_dashboard() {
+  # 刚需仪表：真实阶段进度百分比 + 剩余储存 + 已用时/预计剩余 + 当前源。特效不遮挡。
+  local pct="$ritual_pct" kb gb_tenths elapsed eta bar="" i filled
+  kb="$(ritual_free_space)"
+  gb_tenths=$(( kb / 1024 / 102 ))  # 0.1GB 单位
+  elapsed=$(( $(date +%s) - ritual_start_epoch ))
+  filled=$(( pct * 24 / 100 ))
+  i=0; while [ "$i" -lt 24 ]; do
+    if [ "$i" -lt "$filled" ]; then bar="${bar}✦"; else bar="${bar}·"; fi
+    i=$((i + 1))
+  done
+  if [ "$pct" -ge 6 ] && [ "$pct" -lt 100 ]; then
+    eta=$(( elapsed * (100 - pct) / pct ))
+    eta="预计剩余约 $((eta / 60)) 分 $((eta % 60)) 秒"
+  elif [ "$pct" -ge 100 ]; then eta="仪式完成"; else eta="预计剩余计算中"; fi
+  local space_color="$cyan"
+  [ "$gb_tenths" -lt 80 ] && space_color="$gold"
+  [ "$gb_tenths" -lt 30 ] && space_color="$red"
+  printf "${purple}🪐 星轨进度 [%s] %s%% · 阶段：%s${reset}\n" "$bar" "$pct" "$ritual_stage_name"
+  printf "${space_color}💾 设备剩余储存：%s.%s GB${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
+    $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta" \
+    "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
+  if [ "$gb_tenths" -lt 30 ]; then
+    warn_msg "剩余储存不足 3GB：重型层将按存储守卫跳过并记入清单，主体继续安装。"
+  fi
+}
+ritual_whisper() {
+  printf "${purple}%s${reset}\n" "${ritual_whispers[$((ritual_whisper_idx % 6))]}"
+  ritual_whisper_idx=$((ritual_whisper_idx + 1))
+}
+section() {
+  local title="$1" step_pct=""
+  case "$title" in
+    "第 1 步"*) step_pct=2 ;; "第 2 步"*) step_pct=6 ;; "第 3 步"*) step_pct=62 ;;
+    "第 4 步"*) step_pct=66 ;; "第 5 步"*) step_pct=70 ;; "第 6 步"*) step_pct=73 ;;
+    "第 7 步"*) step_pct=76 ;; "第 8 步"*) step_pct=80 ;; "第 9 步"*) step_pct=88 ;;
+    "第 10 步"*) step_pct=93 ;; "第 11 步"*) step_pct=96 ;; "第 12 步"*) step_pct=98 ;;
+    "安装汇总"*) step_pct=100 ;;
+  esac
+  if [ -n "$step_pct" ] && [ "$step_pct" -gt "$ritual_pct" ]; then ritual_pct="$step_pct"; fi
+  ritual_stage_name="$title"
+  ritual_guardian_idx=$((ritual_guardian_idx + 1))
+  printf "\n${purple}╭─ 🎀 %s${reset}\n" "$title"
+  if command -v toilet >/dev/null 2>&1 && ritual_enabled; then
+    toilet -f future --gay 'YOMU' 2>/dev/null | head -n 3 || true
+  fi
+  ritual_whisper
+  ritual_dashboard
+}
+run_with_ritual() {
+  # $1=日志文件 $2=中文标签 其余=命令。真实安装后台运行，守护动画并行不阻塞；
+  # 动画只占一行并在结束时清除，完整日志随后原样输出，失败警告绝不被特效遮挡。
+  local log_file="$1" label="$2"; shift 2
+  if ! ritual_enabled; then
+    "$@" > "$log_file" 2>&1
+    return $?
+  fi
+  "$@" > "$log_file" 2>&1 &
+  local pid=$! frame=0 rc=0 kb gb
+  local frames=("~~~触手蠕动~~~" "👁 巨眼窥视" "✦ 星轨旋转 ✦" "🎀 蝴蝶结守护" "◉ 瞳孔转动")
+  while kill -0 "$pid" 2>/dev/null; do
+    kb="$(ritual_free_space)"; gb=$(( kb / 1024 / 1024 ))
+    printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 守护：%s' \
+      "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" \
+      "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
+    frame=$((frame + 1))
+    sleep 0.25
+  done
+  wait "$pid" || rc=$?
+  printf '\r\033[K'
+  return "$rc"
+}
+run_logged_ritual() {
+  # $1=中文标签 其余=命令。日志完整透传（含英文原始报错），返回命令退出码。
+  local label="$1"; shift
+  local log_file rc=0
+  log_file="$(mktemp)"
+  run_with_ritual "$log_file" "$label" "$@" || rc=$?
+  command cat "$log_file"
+  if [ "$rc" -ne 0 ]; then zh_error_hint "$log_file"; fi
+  rm -f "$log_file"
+  return "$rc"
+}
+zh_error_hint() {
+  # 英文原始报错保留尾行，此处配简体中文解释与下一步。
+  local log_file="$1"
+  if grep -Eiq '404|not found' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：镜像上找不到该文件（同步滞后或包已下架），将自动换源重试或记入失败清单。"
+  elif grep -Eiq 'temporary failure|name or service|could not resolve' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：域名解析失败，多为网络或 DNS 问题；可运行「网络诊断」排查后「补回组件」。"
+  elif grep -Eiq 'timed out|timeout|connection|unable to connect|failed to fetch' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：网络连接失败或超时（大陆网络常见），将换镜像重试，失败记入清单不整停。"
+  elif grep -Eiq 'CANNOT LINK EXECUTABLE|post-installation script' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：动态库代差导致程序无法启动，将全量升级到同一代后重试。"
+  elif grep -Eiq 'no space left' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：储存空间不足，请清理空间后运行「补回组件」。"
+  elif grep -Eiq 'permission denied' "$log_file" 2>/dev/null; then
+    warn_msg "中文解释：权限不足，该组件将隔离跳过并记入清单，主体不受影响。"
+  else
+    warn_msg "中文解释：该步骤未成功，原始报错见上方尾行；已隔离处理，主体继续，事后可用「补回组件」重试。"
+  fi
+}
+ritual_opening() {
+  ritual_stage_name="深渊仪式序幕"
+  if ! ritual_enabled; then
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 深渊仪式版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
+    ritual_dashboard
+    return 0
+  fi
+  ritual_skip=0
+  printf '\033[2J\033[H'
+  printf "${purple}        ·  ✦   ·    ⋆      ·   ✧\n     ✧    星 云 汇 聚    ·    ✦\n        ⋆   ·   ✦    ·   ⋆${reset}\n"
+  printf "${cyan}（任意键跳过开场仪式）${reset}\n"
+  ritual_pause 1 || { printf "${gold}已跳过开场仪式，直接进入安装。${reset}\n"; ritual_dashboard; return 0; }
+  printf '\033[2J\033[H'
+  printf "${blue}           .-~~~~-.\n        .~  🪐     ~.      星球升起\n       (    🎀 神楽坂妖夢   )\n        `~.______.~`  蝴蝶结徽记${reset}\n"
+  ritual_pause 1 || { ritual_dashboard; return 0; }
+  local gi=0
+  while [ "$gi" -lt 5 ]; do
+    printf '\033[2J\033[H'
+    printf "${purple}五邪神剪影依次浮现（%s/5）${reset}\n\n" $((gi + 1))
+    ritual_god_art "$gi"
+    ritual_pause 0.8 || { ritual_dashboard; return 0; }
+    gi=$((gi + 1))
+  done
+  local ei=0
+  while [ "$ei" -lt 3 ]; do
+    printf '\033[2J\033[H'
+    printf "${red}深渊深处，巨眼缓缓睁开……${reset}\n\n"
+    ritual_eye_art "$ei" "◉"
+    ritual_pause 0.8 || { ritual_dashboard; return 0; }
+    ei=$((ei + 1))
+  done
+  printf '\033[2J\033[H'
+  printf "${gold}"
+  local inscription="万 物 归 一 ， 一 即 万 物" ch
+  for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
+  printf "${reset}\n\n"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 深渊仪式版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
+  printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
+  ritual_pause 1 || true
+  ritual_dashboard
+}
+ritual_finale() {
+  ritual_pct=100
+  ritual_stage_name="深渊仪式终幕"
+  if ! ritual_enabled; then
+    printf "${gold}✦ 五神环绕 · 巨眼闭合 · 星云爆发 · 万物归一，一即万物 ✦${reset}\n"
+    ritual_dashboard
+    return 0
+  fi
+  ritual_skip=0
+  printf '\033[2J\033[H'
+  printf "${purple}五神环绕星云终端${reset}\n\n"
+  local gi=0
+  while [ "$gi" -lt 5 ]; do ritual_god_art "$gi"; printf '\n'; gi=$((gi + 1)); done
+  ritual_pause 1.2 || true
+  printf '\033[2J\033[H'
+  ritual_eye_art 2 "◉"; ritual_pause 0.7 || true
+  printf '\033[2J\033[H'
+  ritual_eye_art 1 "◉"; ritual_pause 0.7 || true
+  printf '\033[2J\033[H'
+  ritual_eye_art 0
+  printf "${gold}\n✦  ·  ⋆  星 云 爆 发  ✦  ·  ⋆\n   🎀 神楽坂妖夢 · 深渊仪式完成 🎀\n   万物归一，一即万物${reset}\n"
+  ritual_dashboard
+}
 ok_msg() { printf "${cyan}✓ %s${reset}\n" "$1"; }
 warn_msg() { printf "${gold}⚠ %s${reset}\n" "$1"; }
 fail_msg() { printf "${red}✗ %s${reset}\n" "$1"; }
 
-printf "${purple}╭────────────────────────────────────────╮${reset}\n"
-printf "${blue}│  🪐 神楽坂妖夢 · Yōmu Termux OTA前沿 v8  │${reset}\n"
-printf "${pink}│     星球是秩序 · 星云是浪漫 · 深渊偶现     │${reset}\n"
-printf "${purple}╰────────────────────────────────────────╯${reset}\n"
+ritual_opening
 
 if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
   fail_msg "没有检测到 Termux 环境，请在 Termux 里运行，不要在普通 Linux 里运行。"
@@ -36,7 +257,7 @@ if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
 fi
 
 if [ -f "$HOME/.zshrc" ] && grep -q "神楽坂妖夢" "$HOME/.zshrc" 2>/dev/null; then
-  ok_msg "检测到现有 Yōmu 配置：将原地升级到 OTA前沿版 v8（完整包含 v1/v2/v3/v4/v5/v6/v7），先完整备份，不用卸载、不用先恢复。"
+  ok_msg "检测到现有 Yōmu 配置：将原地升级到深渊仪式版 v8.1（完整包含 v1-v8.0.1），先完整备份，不用卸载、不用先恢复。"
 fi
 
 section "第 1 步：备份当前配置（原地升级前）"
@@ -69,6 +290,8 @@ for file in \
   "$HOME/.config/glow/glow.yml" \
   "$HOME/.shortcuts/星云.sh" \
   "$HOME/.shortcuts/深渊.sh" \
+  "$HOME/.shortcuts/五神图鉴.sh" \
+  "$HOME/.shortcuts/巨眼窥视.sh" \
   "$HOME/.shortcuts/系统信息.sh" \
   "$HOME/.shortcuts/中文帮助.sh" \
   "$HOME/.shortcuts/上限菜单.sh" \
@@ -272,10 +495,10 @@ full_upgrade_latest() {
   section "最新前沿 · 全量升级到最新（$reason）"
   for round in 1 2; do
     printf "${purple}✦ 全量升级第 %s 轮：pkg update → pkg upgrade（保留现有配置）→ dpkg 修复 → fix-broken${reset}\n" "$round"
-    pkg update -y || { warn_msg "pkg update 失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
-    pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "pkg upgrade 未完全成功（第 $round 轮），继续 dpkg 修复。"; step_failed=1; }
-    dpkg --configure -a --force-confold --force-confdef || { warn_msg "dpkg --configure -a 仍有未配置包（第 $round 轮）。"; step_failed=1; }
-    apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "apt-get --fix-broken 未完全成功（第 $round 轮）。"; step_failed=1; }
+    run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
+    run_logged_ritual "全量升级软件包" pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "全量升级未完全成功（第 $round 轮），继续配置修复。"; step_failed=1; }
+    run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
+    run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
     pending="$(pending_upgrade_count)"
     case "$pending" in ''|*[!0-9]*) pending=0 ;; esac
     if [ "$pending" -eq 0 ]; then
@@ -331,7 +554,7 @@ install_one_package() {
   local package_name="$1" group_name="$2" network_attempts=0 log_file
   log_file="$(mktemp)"
   while true; do
-    if pkg install -y "${apt_keep_opts[@]}" "$package_name" > "$log_file" 2>&1; then
+    if run_with_ritual "$log_file" "正在安装 $package_name" pkg install -y "${apt_keep_opts[@]}" "$package_name"; then
       command cat "$log_file"
       rm -f "$log_file"
       record_success
@@ -362,6 +585,7 @@ install_one_package() {
   else
     record_failure "软件包" "$package_name" "包本身/依赖问题：pkg 安装失败（分组：$group_name；报错尾行：$(err_tail "$log_file")）" "运行「补回组件」或 pkg install -y $package_name 看报错"
   fi
+  zh_error_hint "$log_file"
   rm -f "$log_file"
   warn_msg "上限组件安装失败，已分类记录并跳过，不影响主体：$package_name"
   return 1
@@ -371,7 +595,7 @@ install_group_latest() {
   local group_name="$1"; shift
   local log_file package_name
   log_file="$(mktemp)"
-  if pkg install -y "${apt_keep_opts[@]}" "$@" > "$log_file" 2>&1; then
+  if run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
     command cat "$log_file"; rm -f "$log_file"
     for package_name in "$@"; do record_success; done
     ok_msg "上限组已安装（源最新版）：$group_name"
@@ -382,7 +606,7 @@ install_group_latest() {
     link_repair_done=1
     warn_msg "$group_name 疑似动态库代差/postinst 链接失败：自动全量升级到同一代后整组重试。"
     full_upgrade_latest "修复 $group_name 链接失败"
-    if pkg install -y "${apt_keep_opts[@]}" "$@" > "$log_file" 2>&1; then
+    if run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
       command cat "$log_file"; rm -f "$log_file"
       for package_name in "$@"; do record_success; done
       ok_msg "上限组全量升级后已安装（源最新版）：$group_name"
@@ -399,7 +623,15 @@ install_group_latest() {
 }
 install_optional_group() {
   local group_name="$1"; shift
+  ritual_group_done=$((ritual_group_done + 1))
+  local group_pct=$((6 + ritual_group_done * 52 / 44))
+  [ "$group_pct" -gt 58 ] && group_pct=58
+  [ "$group_pct" -gt "$ritual_pct" ] && ritual_pct="$group_pct"
+  ritual_stage_name="安装包组：$group_name"
+  ritual_guardian_idx=$((ritual_guardian_idx + 1))
   printf "${purple}✦ 上限层 · %s${reset}\n" "$group_name"
+  ritual_whisper
+  ritual_dashboard
   install_group_latest "$group_name" "$@"
 }
 refresh_avail_gb() {
@@ -1199,13 +1431,82 @@ _yomu_banner() {
   fi
 }
 
-深渊() {
-  printf '[38;2;192;132;252m👁 深渊正在凝视……按 Ctrl+C 退出。[0m
-'
-  _yomu_vibrate 80
-  sleep 1
-  cmatrix -b -C blue
+# ===== v8.1 深渊日常仪式：五神图鉴 / 巨眼窥视 / 深渊升级（全部第一方原创字符画）=====
+# 强特效仅用户主动触发；待机默认安稳不跳动，绝不影响正常操作。
+_yomu_god_art() {
+  case "$1" in
+    1) printf '%s\n' '        .-~~~~-.' '       /  o  o  \' '      |   ~~~~   |   克苏鲁 · 触手之主' '   ~~~~\  ||||  /~~~~' '  ~~~~~~\/~~~~\/~~~~~~' ;;
+    2) printf '%s\n' '         /\' '        /  \' '       / /\ \' '      / /  \ \   黄衣之王哈斯塔 · 黄衣褶皱' '     /_/____\_\' '    ~~~~~~~~~~~~' ;;
+    3) printf '%s\n' '        (  )' '       ) )( (' '      (  \/  )   克图格亚 · 活火焰' '       \/\/\/' '      ~~~~~~~~' ;;
+    4) printf '%s\n' '       .-~~~~-.' '      /  ^  ^  \' '      |  \____/  |  奈亚拉托提普 · 千面窃笑' '       \  ~~~~  /' '        `-....-`' ;;
+    *) printf '%s\n' '      o   .   o' '    .   .-""-.   .' '   o   /  ✦✦  \   o  犹格索托斯 · 光球门扉' '    .   `-..-`   .' '      o   .   o' ;;
+  esac
 }
+_yomu_eye_art() {
+  local pupil="${2:-◉}"
+  case "$1" in
+    0) printf '%s\n' '          .-~~~~~~~~-.' '       .~   ~~~~~~~~   ~.' '        `-..________..-`   巨眼闭合' ;;
+    1) printf '%s\n' '          .-~~~~~~~~-.' "       .~     ${pupil}       ~.   巨眼半睁" '        `-..________..-`' ;;
+    *) printf '%s\n' '          .-~~~~~~~~-.' '       .~   .-~~~~-.   ~.' "      (     (   ${pupil}    )     )  巨眼全睁 · 深渊凝视" '       `~   `-....-`   ~`' '          `-~~~~~~~~-`' ;;
+  esac
+}
+五神图鉴() {
+  local -a whispers=('低语：沉睡之城的潮汐在字符间涨落……' '低语：黄衣之下，无人敢直视王座……' '低语：火焰不是燃烧，是它在呼吸……' '低语：千面窃笑，每一面都是谎言与真相……' '低语：门扉即是它，它即是门扉……')
+  local i
+  trap 'return 130' INT
+  for i in 1 2 3 4 5; do
+    clear
+    printf '[38;2;192;132;252m👁 五神图鉴（%s/5）· 原创剪影 · Ctrl+C 退出[0m\n\n' "$i"
+    _yomu_god_art "$i"
+    printf '\n[38;2;167;139;250m%s[0m\n' "${whispers[$i]}"
+    sleep 1
+  done
+  printf '\n[38;2;251;191;36m✦ 万物归一，一即万物 ✦[0m\n'
+  trap - INT
+}
+巨眼窥视() {
+  local duration="${1:-8}" i=0
+  local -a pupils=('◉' '◉ ' ' ◉' '◉' '◎' '◉')
+  trap 'return 130' INT
+  _yomu_eye_art 0; sleep 0.6
+  clear; _yomu_eye_art 1 '◉'; sleep 0.6
+  local end=$(( SECONDS + duration ))
+  while (( SECONDS < end )); do
+    clear
+    printf '[38;2;248;113;113m👁 巨眼窥视 · 瞳孔转动 · 眨眼在即 · Ctrl+C 退出[0m\n\n'
+    if (( i % 7 == 6 )); then _yomu_eye_art 0; else _yomu_eye_art 2 "${pupils[$(( i % 6 + 1 ))]}"; fi
+    printf '\n[38;2;192;132;252m低语：它看见你了，妖夢。🎀[0m\n'
+    i=$(( i + 1 ))
+    sleep 0.45
+  done
+  clear; _yomu_eye_art 1 '◉'; sleep 0.5
+  clear; _yomu_eye_art 0
+  printf '[38;2;251;191;36m✦ 巨眼闭合，深渊暂退 ✦[0m\n'
+  trap - INT
+}
+
+深渊() {
+  printf '[38;2;192;132;252m👁 深渊正在凝视……五神轮换 · 巨眼睁开 · 按 Ctrl+C 退出。[0m\n'
+  _yomu_vibrate 80
+  trap 'return 130' INT
+  _yomu_eye_art 0; sleep 0.6
+  clear; _yomu_eye_art 1 '◉'; sleep 0.6
+  clear; _yomu_eye_art 2 '◉'; sleep 0.8
+  local i
+  for i in 1 2 3 4 5; do
+    clear
+    printf '[38;2;192;132;252m👁 深渊守护（%s/5）[0m\n\n' "$i"
+    _yomu_god_art "$i"
+    sleep 0.8
+  done
+  trap - INT
+  if _yomu_has cmatrix; then
+    cmatrix -b -C blue
+  else
+    星雨
+  fi
+}
+
 
 # 星雨：自写 ANSI 动画。无参数持续运行，Ctrl+C 退出；带秒数自动结束。
 星雨() {
@@ -1345,6 +1646,8 @@ Git界面() { _yomu_run lazygit "$@"; }
     local choice
     choice="$(printf '星云
 仪式
+五神图鉴
+巨眼窥视
 待机
 待机设置
 全面升级
@@ -1359,7 +1662,7 @@ OTA检查
 ' \
       | gum choose --header '🎀 Yōmu 仪式菜单')" || return 130
     case "$choice" in
-      星云) 星云 ;; 仪式) 仪式 ;; 待机) 待机 ;; 待机设置) 待机设置 ;; 全面升级) 全面升级 ;; 检查更新) 检查更新 ;; OTA更新) OTA更新 ;; OTA检查) OTA检查 ;; 深渊) 深渊 ;; 星雨) 星雨 ;;
+      星云) 星云 ;; 仪式) 仪式 ;; 五神图鉴) 五神图鉴 ;; 巨眼窥视) 巨眼窥视 ;; 待机) 待机 ;; 待机设置) 待机设置 ;; 全面升级) 全面升级 ;; 检查更新) 检查更新 ;; OTA更新) OTA更新 ;; OTA检查) OTA检查 ;; 深渊) 深渊 ;; 星雨) 星雨 ;;
       水族馆) 水族馆 ;; 系统信息) 系统信息 ;; 中文帮助) 中文帮助 ;;
     esac
   else
@@ -2326,7 +2629,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.0.1'
+YOMU_TERMUX_VERSION='8.1.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -3412,10 +3715,12 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
 
 中文帮助() {
   command cat <<'帮助'
-🎀 Yōmu Termux OTA前沿版 v8 · 中文命令（英文/拼音兜底在右侧）
+🎀 Yōmu Termux 深渊仪式版 v8.1 · 中文命令（英文/拼音兜底在右侧）
   星云            yomu / xingyun        toilet 渐变横幅 + 中文系统卡
   仪式            ritual / yishi        横幅 + 系统卡 + 2 秒星雨（可中断）
-  深渊            abyss / shenyuan      cmatrix 深渊，Ctrl+C 退出
+  深渊            abyss / shenyuan      五神轮换+巨眼睁开+cmatrix 深渊，Ctrl+C 退出
+  五神图鉴        god-codex / wushen    五邪神原创剪影图鉴+低语文案
+  巨眼窥视        eye-gaze / juyan      巨眼睁开/瞳孔转动/眨眼动画（秒数可选）
   星雨            star-rain             ANSI 星雨动画，Ctrl+C 退出
   管道            pipes-anim            pipes.sh 管道动画，Ctrl+C 退出
   水族馆          aquarium              星海水族馆动画，Ctrl+C 退出
@@ -3560,6 +3865,10 @@ alias ritual='仪式'
 alias yishi='仪式'
 alias abyss='深渊'
 alias shenyuan='深渊'
+alias god-codex='五神图鉴'
+alias wushen='五神图鉴'
+alias eye-gaze='巨眼窥视'
+alias juyan='巨眼窥视'
 alias yomu-help='中文帮助'
 alias cnhelp='中文帮助'
 alias zhongwenbangzhu='中文帮助'
@@ -3992,7 +4301,7 @@ ok_msg "tmux 星云会话、yazi/lazygit/neovim/atuin/zellij/mpv/glow 蓝紫星�
 
 section "第 10 步：写入 Widget 快捷方式、Boot 示例与上限说明"
 mkdir -p "$HOME/.shortcuts"
-for shortcut in 星云 深渊 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置; do
+for shortcut in 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置; do
   cat > "$HOME/.shortcuts/$shortcut.sh" <<EOF_SHORTCUT
 #!/data/data/com.termux/files/usr/bin/bash
 # Yōmu Termux:Widget 快捷方式：$shortcut（需要同来源 Termux:Widget 附加应用）
@@ -4758,7 +5067,7 @@ ok_msg "v5 社区层模块已写入：服务器示例/自启示例(默认禁用)
 ok_msg "图形外层/Debian/TUR/桌面全家桶/虚拟化/多发行版/AI外层/酒馆一键模块、补回组件脚本、Root 层可选模块已写入"
 
 cat > "$config_dir/README-上限版.md" <<'EOF_README'
-# Yōmu Termux OTA前沿版 v8 说明
+# Yōmu Termux 深渊仪式版 v8.1 说明
 
 星球是秩序，星云是浪漫，克苏鲁是深渊。
 五条死线：适配中国大陆网络、仪式感拉满、最大上限、能升级的全部升级到最新最前沿、
@@ -4769,8 +5078,8 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：OTA前沿版 v8 主安装器（完整包含 v7，版本 8.0.1）
-- `yomu-termux-仪式感安装.sh`：v8 中文名副本，内容与主文件一致
+- `yomu-termux-install.sh`：深渊仪式版 v8.1 主安装器（完整包含 v8.0.1，版本 8.1.0）
+- `yomu-termux-仪式感安装.sh`：v8.1 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
@@ -4784,6 +5093,19 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
   断点续传多源+SHA-256 校验+手动解包兜底；aider 因 PyPI 版要求 Python<3.13，
   系统 Python 3.14 改走 proot Debian + uv 指定 Python 3.12 隔离安装。
 - 失败清单透传真实报错尾行，不再只有笼统原因。
+
+## v8.1.0 深渊仪式版（全程仪式）
+- 安装全程仪式：开场原创动画（星云汇聚、星球升起、蝴蝶结徽记、五邪神剪影依次
+  浮现、巨眼缓缓睁开、铭文「万物归一，一即万物」逐字显现、中文仪式序言，任意键
+  跳过）；安装中每阶段 toilet 渐变标题、星轨进度、触手/巨眼/守护神并行动画、低语
+  中文文案；终幕五神环绕、巨眼闭合、星云爆发。全部第一方原创字符画，零拷贝原作图。
+- 刚需仪表常驻：安装进度百分比（按真实阶段/包组计数）、设备剩余储存实时显示
+  （每阶段刷新、不足中文警告）、已用时/预计剩余、当前源与守护神；特效不遮挡失败警告，
+  完整日志与英文原始报错尾行照常透传并配简体中文解释。
+- 日常仪式升级：「五神图鉴」「巨眼窥视」原创动画命令，「深渊」升级五神轮换+巨眼；
+  仪式菜单/中文帮助/Widget 同步。待机默认安稳不跳动（v8.0.1 降噪保留），强特效只在
+  用户主动触发时出现，绝不影响正常操作。
+- 中文化拉满：安装器阶段/进度/警告/错误解释全部简体中文；无大体积新增默认下载。
 
 ## 原地升级、失败清单与补回
 - v8 可直接覆盖 v1/v2/v3/v4/v5/v6/v7 运行：先完整备份当前配置，
@@ -5011,7 +5333,7 @@ cat > "$config_dir/恢复旧配置.sh" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 set -u
 backup_dir="$backup_dir"
-for file in .zshrc .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh; do
+for file in .zshrc .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/五神图鉴.sh .shortcuts/巨眼窥视.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh; do
   if [ -e "\$backup_dir/\$file" ]; then
     mkdir -p "\$HOME/\$(dirname "\$file")"
     cp -a "\$backup_dir/\$file" "\$HOME/\$file"
@@ -5050,14 +5372,15 @@ else
   printf "${cyan}全部组件安装成功，无失败、无跳过。${reset}\n"
 fi
 
-printf "\n${pink}🎀 OTA前沿版 v8 仪式完成，妖夢！${reset}\n"
+ritual_finale
+printf "\n${pink}🎀 深渊仪式版 v8.1 全程仪式完成，妖夢！${reset}\n"
 printf "${cyan}现在完全退出 Termux，再重新打开（原地升级，不用卸载 v1/v2/v3）。${reset}\n"
 printf "检查点：toilet 渐变 YOMU 横幅、中文系统卡、双行蝴蝶结提示符。\n"
 printf "游戏菜单：${cyan}游戏菜单${reset} / yomu-games；本地 AI：${gold}下载模型${reset}（大陆镜像选档）后 ${gold}本地AI对话${reset}（模型不默认下载）\n"
 printf "AI 酒馆：${gold}酒馆${reset} / tavern 启动 SillyTavern，浏览器开 http://127.0.0.1:8000；对接说明：${gold}酒馆说明${reset}\n"
 printf "失败补回：${gold}补回组件${reset} / yomu-repair；清单：%s\n" "$failure_file"
 printf "然后输入：${gold}中文帮助${reset}（英文兜底：${gold}yomu-help${reset}）\n"
-printf "仪式：${gold}仪式${reset} / ritual；深渊：${purple}深渊${reset} / abyss（Ctrl+C 退出）\n"
+printf "仪式：${gold}仪式${reset} / ritual；深渊：${purple}深渊${reset} / abyss；五神图鉴：${purple}五神图鉴${reset} / god-codex；巨眼窥视：${purple}巨眼窥视${reset} / eye-gaze\n"
 printf "星云会话：${cyan}星云会话${reset} / yomu-tmux；仪式菜单：${cyan}仪式菜单${reset} / yomu-menu\n"
 printf "桌面：${cyan}桌面${reset} / xfce-desktop；Debian：${cyan}Debian${reset} / debian-cn（重型层失败可跑一键模块重试）\n"
 printf "社区玩法：${gold}社区菜单${reset} / yomu-community；服务器：${gold}服务器菜单${reset}；我的世界：${gold}我的世界服务器 安装${reset}\n"
