@@ -1,0 +1,51 @@
+# Yōmu Termux 星云终端 · OTA 分发仓 / OTA Distribution
+
+🪐🎀 星球是秩序，星云是浪漫，克苏鲁是深渊。
+
+这是 Yōmu Termux「星云终端」的公开 OTA 分发仓库，只放分发物：安装器脚本、OTA manifest 与本说明。不含任何密钥、token 或私人信息。
+
+This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
+
+## 内容 / Contents
+
+- `yomu-termux-install.sh` — 星云终端安装器（简体中文仪式感、蓝紫星云主题、本地 AI、AI 酒馆、桌面全家桶、星云待机防烧屏、全面升级到最新、OTA 持续更新）/ The Nebula Terminal installer (Simplified-Chinese ritual UI, blue-purple nebula theme, local AI, SillyTavern, desktop family, nebula standby with burn-in protection, upgrade-everything-to-latest, OTA continuous updates)
+- `ota-manifest.json` — OTA 清单（version / url / sha256 / size / 中英双语更新日志 / min_version / published_at）/ OTA manifest (version, url, sha256, size, bilingual changelog, min_version, published_at)
+
+## 安装 / Install
+
+在 Termux（F-Droid 版）中下载安装器、校验 SHA-256 后运行。校验值见 `ota-manifest.json` 的 `sha256` 字段：
+
+Download the installer in Termux (F-Droid build), verify its SHA-256 against the `sha256` field in `ota-manifest.json`, then run it:
+
+```bash
+curl -fL 'https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh' -o ~/yomu-termux-install.sh
+sha256sum ~/yomu-termux-install.sh   # 与 ota-manifest.json 的 sha256 比对 / compare with the manifest
+bash ~/yomu-termux-install.sh
+```
+
+## OTA 用法 / OTA Usage
+
+装完后默认源即本仓库，无需手动填源：
+
+After installation the default OTA source is this repository; no manual setup needed:
+
+- `OTA检查` / `ota-check` — 只查不装，显示双语更新日志 / check only, shows the bilingual changelog
+- `OTA更新` / `ota-update` — 确认后下载、SHA-256 校验、备份旧版、原地升级，失败可回滚 / download after confirmation, SHA-256 verification, backup, in-place upgrade with rollback
+- `OTA设置` / `ota-settings` — 改源/渠道/自动检查开关 / change source, channel, auto-check
+- `全面升级` / `yomu-upgrade` — 软件包全部升级到最新（与 OTA 分工：全面升级升软件包，OTA 升终端本体）/ upgrade all packages to latest (separate from OTA, which upgrades the terminal itself)
+
+每日至多一次自动检查，只提示、绝不自动安装。/ Auto-check runs at most once a day, notify-only, never auto-installs.
+
+## 安全边界 / Security
+
+- 只允许 HTTPS 源与下载地址；manifest 字段完整性校验，缺失拒绝。/ HTTPS sources and download URLs only; manifest fields are validated and incomplete manifests are rejected.
+- 下载大小 + SHA-256 双校验，不符拒绝执行并删除坏文件。/ Size + SHA-256 double verification; mismatches are refused and the bad file is deleted.
+- 禁止降级（`OTA更新 --force` 需二次确认）；升级前备份旧安装器与配置。/ No downgrades (`ota-update --force` requires a second confirmation); the old installer and config are backed up before upgrading.
+- 不预置任何 token/密钥/账号/内容；酒馆与本地 AI 均本地运行、用户自备。/ No preset tokens, keys, accounts, or content; SillyTavern and local AI run locally with user-provided data.
+- 大陆网络提示：`raw.githubusercontent.com` 在中国大陆时通时断，OTA 客户端已有重试与失败隔离，也可用 `OTA设置` 改自填源兜底。/ Mainland-China note: `raw.githubusercontent.com` can be intermittent; the OTA client retries with failure isolation, and a custom source can be set via `OTA设置`.
+
+## 许可说明 / Licensing Note
+
+安装器为原创脚本，仅通过 `pkg` 安装 Termux 官方/社区源软件包并写入原创配置，不复制 GPL/AGPL/LGPL 代码。各软件包遵循其自身许可证。
+
+The installer is an original script; it only installs packages via `pkg` from official/community Termux repositories and writes original configuration. No GPL/AGPL/LGPL code is copied. Each package remains under its own license.

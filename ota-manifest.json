@@ -1,0 +1,10 @@
+{
+  "version": "8.0.0",
+  "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
+  "sha256": "80c91f9a6e5a8fc0a3735b592831e3eee52092cc8d4139f0b8c1bf3f2aa2d514",
+  "size": 261836,
+  "changelog_zh": "v8 OTA前沿版：新增 OTA 持续更新（OTA更新/OTA检查/OTA设置，HTTPS+SHA-256 校验、禁降级、升级前备份、每日自动检查只提示），默认源为 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates；完整包含 v7 最新前沿层（预检全量升级、真失败隔离、全面升级到最新）、酒馆、本地 AI、星云待机防烧屏。",
+  "changelog_en": "v8 OTA Frontier: adds OTA continuous updates (ota-update/ota-check/ota-settings, HTTPS + SHA-256 verification, no-downgrade guard, pre-upgrade backup, daily auto-check notify-only) with the default source set to the public GitHub distribution repo YaoMeng2333/yomu-termux-updates; fully includes the v7 latest-frontier layer (preflight full upgrade, true failure isolation, upgrade everything to latest), SillyTavern, local AI, and nebula standby burn-in protection.",
+  "min_version": "8.0.0",
+  "published_at": "2027-01-01T03:51:00+08:00"
+}
