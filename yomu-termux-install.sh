@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 三顽固根治版 v8.2.1（完整包含 v1-v8.2）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 选源熔断版 v8.2.2（完整包含 v1-v8.2.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.2.1"
+YOMU_VERSION="8.2.2"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -127,28 +127,54 @@ section() {
   ritual_dashboard
 }
 run_with_ritual() {
-  # $1=日志文件 $2=中文标签 其余=命令。真实安装后台运行，守护动画并行不阻塞；
-  # 动画只占一行并在结束时清除，完整日志随后原样输出，失败警告绝不被特效遮挡。
+  # $1=日志文件 $2=中文标签 其余=命令。真实安装后台运行，守护动画+心跳并行不阻塞；
+  # 画面绝不静止：每 0.25 秒刷新已等时长与超时倒计时。YOMU_TIMEOUT_SEC>0 时超时
+  # 熔断（杀进程树、返回 124），绝不无限挂起。动画只占一行并在结束时清除，
+  # 完整日志随后原样输出，失败警告绝不被特效遮挡。非 tty 时每 10 秒打一行心跳。
   local log_file="$1" label="$2"; shift 2
-  if ! ritual_enabled; then
-    "$@" > "$log_file" 2>&1
-    return $?
-  fi
+  local timeout_sec="${YOMU_TIMEOUT_SEC:-0}"
+  case "$timeout_sec" in ''|*[!0-9]*) timeout_sec=0 ;; esac
   "$@" > "$log_file" 2>&1 &
-  local pid=$! frame=0 rc=0 kb gb
+  local pid=$! frame=0 rc=0 kb gb start_epoch elapsed last_beat=-1 timed_out=0
+  start_epoch="$(date +%s)"
   YOMU_BG_PID="$pid"; YOMU_CURRENT_LOG="$log_file"
   local frames=("~~~触手蠕动~~~" "👁 巨眼窥视" "✦ 星轨旋转 ✦" "🎀 蝴蝶结守护" "◉ 瞳孔转动")
   while kill -0 "$pid" 2>/dev/null; do
-    kb="$(ritual_free_space)"; gb=$(( kb / 1024 / 1024 ))
-    printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 守护：%s' \
-      "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" \
-      "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
+    elapsed=$(( $(date +%s) - start_epoch ))
+    if [ "$timeout_sec" -gt 0 ] && [ "$elapsed" -ge "$timeout_sec" ]; then
+      timed_out=1
+      printf '\r\033[K'
+      warn_msg "「$label」已等待 ${elapsed} 秒达到超时上限 ${timeout_sec} 秒，熔断终止并自动换源/隔离处理（不是死机）。"
+      pkill -TERM -P "$pid" 2>/dev/null || true
+      kill -TERM "$pid" 2>/dev/null || true
+      sleep 2
+      pkill -KILL -P "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+      break
+    fi
+    if ritual_enabled; then
+      kb="$(ritual_free_space)"; gb=$(( kb / 1024 / 1024 ))
+      if [ "$timeout_sec" -gt 0 ]; then
+        printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 已等 %s 秒（超时熔断 %s 秒）· 守护：%s' \
+          "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" "$elapsed" "$timeout_sec" \
+          "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
+      else
+        printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 已等 %s 秒 · 守护：%s' \
+          "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" "$elapsed" \
+          "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
+      fi
+    elif [ $((elapsed / 10)) -ne "$last_beat" ]; then
+      last_beat=$((elapsed / 10))
+      printf '✦ 心跳：%s 进行中，已等 %s 秒%s\n' "$label" "$elapsed" \
+        "$([ "$timeout_sec" -gt 0 ] && printf '（超时熔断 %s 秒）' "$timeout_sec")"
+    fi
     frame=$((frame + 1))
     sleep 0.25
   done
-  wait "$pid" || rc=$?
+  wait "$pid" 2>/dev/null || rc=$?
+  [ "$timed_out" -eq 1 ] && rc=124
   YOMU_BG_PID=""; YOMU_CURRENT_LOG=""
-  printf '\r\033[K'
+  ritual_enabled && printf '\r\033[K'
   return "$rc"
 }
 run_logged_ritual() {
@@ -184,7 +210,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 三顽固根治版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 选源熔断版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -218,7 +244,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 三顽固根治版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 选源熔断版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -469,6 +495,20 @@ CERNET|https://mirrors.cernet.edu.cn/termux/apt/termux-main|https://mirrors.cern
 官方CloudFlare|https://packages-cf.termux.dev/apt/termux-main|https://packages-cf.termux.dev/apt/termux-root|https://packages-cf.termux.dev/apt/termux-x11
 MIRRORS
 }
+write_apt_timeout_conf() {
+  # v8.2.2 选源卡死根治：apt 连接/读取超时 15 秒、重试 1 次，写持久 apt.conf.d，
+  # 安装器/补回/全面升级/一键模块所有 apt 调用统一生效，镜像挂起不再无限等待。
+  mkdir -p "$apt_dir/apt.conf.d" 2>/dev/null || return 0
+  cat > "$apt_dir/apt.conf.d/99-yomu-timeout" <<'EOF_APT_TIMEOUT'
+// Yōmu v8.2.2 网络超时熔断：镜像挂起时快速失败换源，绝不无限等待
+Acquire::http::Timeout "15";
+Acquire::https::Timeout "15";
+Acquire::ftp::Timeout "15";
+Acquire::Retries "1";
+Acquire::http::Pipeline-Depth "0";
+Acquire::https::Pipeline-Depth "0";
+EOF_APT_TIMEOUT
+}
 backup_sources_once() {
   [ "$sources_backed_up" -eq 1 ] && return 0
   mkdir -p "$sources_backup_dir"
@@ -498,15 +538,24 @@ probe_mirrors() {
   while IFS='|' read -r name main_url root_url x11_url; do
     idx=$((idx + 1))
     t="999"
+    printf '  · %s：探测索引拉取中（Packages.gz 实际拉取，非仅连通）……' "$name"
     if command -v curl >/dev/null 2>&1; then
-      t="$(curl -fsSL --connect-timeout 3 --max-time 6 -o /dev/null -w '%{time_total}' "$main_url/dists/stable/InRelease" 2>/dev/null || printf '999')"
+      # v8.2.2：测索引文件实际拉取（Range 首 1KB），连通快但索引同步异常的镜像在此暴露；
+      # 要求 HTTP 200/206 且真有字节落下，否则判不可达排到最后。
+      probe_out="$(curl -sSL --connect-timeout 3 --max-time 6 -r 0-1023 -o /dev/null \
+        -w '%{time_total} %{http_code} %{size_download}' \
+        "$main_url/dists/stable/main/binary-aarch64/Packages.gz" 2>/dev/null || printf '999 000 0')"
+      t="${probe_out%% *}"; probe_rest="${probe_out#* }"
+      probe_code="${probe_rest%% *}"; probe_size="${probe_rest##* }"
       case "$t" in ''|*[!0-9.]*) t="999" ;; esac
+      case "$probe_code" in 200|206) ;; *) t="999" ;; esac
+      case "$probe_size" in ''|0|*[!0-9]*) t="999" ;; esac
     fi
     printf '%s %02d|%s|%s|%s|%s\n' "$t" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
     if [ "$t" = "999" ]; then
-      printf '  · %s：探测不可达或无 curl，按顺序兜底\n' "$name"
+      printf '\r\033[K  · %s：索引拉取不可达或异常，排到最后兜底\n' "$name"
     else
-      printf '  · %s：%ss\n' "$name" "$t"
+      printf '\r\033[K  · %s：%ss（索引可拉取）\n' "$name" "$t"
     fi
   done <<EOF_PROBE
 $(mirror_candidates)
@@ -519,19 +568,27 @@ try_mirror_at_index() {
     idx=$((idx + 1))
     if [ "$idx" -eq "$target" ]; then
       write_sources "$name" "$main_url" "$root_url" "$x11_url"
-      printf "${cyan}尝试软件源：%s${reset}\n" "$name"
-      if pkg update -y > "$config_dir/.pkg-update.log" 2>&1; then
+      local mirror_timeout="${YOMU_MIRROR_TIMEOUT:-90}"
+      printf "${cyan}尝试软件源：%s（拉取索引中，心跳守护，%s 秒超时自动换源）${reset}\n" "$name" "$mirror_timeout"
+      local update_rc=0
+      YOMU_TIMEOUT_SEC="$mirror_timeout" run_with_ritual "$config_dir/.pkg-update.log" "等待 $name 索引" pkg update -y || update_rc=$?
+      if [ "$update_rc" -eq 0 ]; then
         mirror_index="$target"
         ok_msg "软件源已选定：$name（pkg update 成功）"
         return 0
       fi
-      warn_msg "软件源 $name 的 pkg update 失败，换下一个镜像。"
+      if [ "$update_rc" -eq 124 ]; then
+        warn_msg "软件源 $name 索引拉取超时熔断（${mirror_timeout} 秒），自动换下一个镜像。"
+      else
+        warn_msg "软件源 $name 的 pkg update 失败（报错尾行：$(err_tail "$config_dir/.pkg-update.log")），换下一个镜像。"
+      fi
       return 1
     fi
   done < "$mirror_order_file"
   return 1
 }
 select_mirror_and_update() {
+  write_apt_timeout_conf
   section "中国大陆网络适配：探测候选镜像并自动选源"
   if [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
     ok_msg "检测到代理环境变量：已尊重现有代理，不覆盖、不显示凭据。"
@@ -547,7 +604,7 @@ select_mirror_and_update() {
     idx=$((idx + 1))
   done
   record_failure "网络" "软件源" "全部候选镜像 pkg update 失败（网络类）" "运行「网络诊断」查看镜像/DNS/代理，再运行「补回组件」"
-  fail_msg "全部候选镜像都无法更新软件源。已记录到失败清单；请运行「网络诊断」或检查网络/代理后重跑。"
+  fail_msg "全部候选镜像都无法更新软件源（含官方兜底）。已记录到失败清单；请运行「网络诊断」或检查网络/代理后重跑。"
   return 1
 }
 switch_next_mirror() {
@@ -567,7 +624,10 @@ switch_next_mirror() {
 ensure_root_repo() {
   if [ "$root_repo_enabled" -eq 1 ] && [ -f "$apt_dir/sources.list.d/root.list" ]; then return 0; fi
   warn_msg "该包位于 root-repo（不在主源），自动启用 root-repo……"
-  if ! pkg install -y "${apt_keep_opts[@]}" root-repo; then
+  write_apt_timeout_conf
+  local _rr_rc=0
+  YOMU_TIMEOUT_SEC=300 run_logged_ritual "启用 root-repo" pkg install -y "${apt_keep_opts[@]}" root-repo || _rr_rc=$?
+  if [ "$_rr_rc" -ne 0 ]; then
     warn_msg "root-repo 启用失败（报错见上），无法安装 root 源包。"
     return 1
   fi
@@ -575,7 +635,7 @@ ensure_root_repo() {
   mkdir -p "$apt_dir/sources.list.d"
   local root_url="${selected_mirror_root_url:-https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root}"
   printf '# Yōmu v8.2.1 自动启用 root-repo：%s\ndeb %s root stable\n' "${selected_mirror_name:-清华TUNA}" "$root_url" > "$apt_dir/sources.list.d/root.list"
-  pkg update -y >/dev/null 2>&1 || warn_msg "root 源索引更新失败，继续尝试安装。"
+  YOMU_TIMEOUT_SEC=90 run_with_ritual "$config_dir/.pkg-update.log" "等待 root 源索引" pkg update -y || warn_msg "root 源索引更新失败/超时，继续尝试安装。"
   ok_msg "root-repo 已启用（root 源：$root_url）。"
   return 0
 }
@@ -590,6 +650,8 @@ is_link_failure() {
 # v7 最新前沿：非交互全量升级，conffile 冲突默认保留现有配置（force-confold+force-confdef，
 # Termux apt/pkg 通用参数）；DEBIAN_FRONTEND 防 debconf 挂死。
 export DEBIAN_FRONTEND=noninteractive
+# v8.2.2：git 低速熔断（<1KB/s 持续 30 秒判死），clone/pull/fetch 不再无限挂起
+export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 GIT_TERMINAL_PROMPT=0
 apt_keep_opts=(-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef)
 link_repair_done=0
 pending_upgrade_count() {
@@ -601,10 +663,10 @@ full_upgrade_latest() {
   section "最新前沿 · 全量升级到最新（$reason）"
   for round in 1 2; do
     printf "${purple}✦ 全量升级第 %s 轮：pkg update → pkg upgrade（保留现有配置）→ dpkg 修复 → fix-broken${reset}\n" "$round"
-    run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
-    run_logged_ritual "全量升级软件包" pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "全量升级未完全成功（第 $round 轮），继续配置修复。"; step_failed=1; }
-    run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
-    run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
+    YOMU_TIMEOUT_SEC=120 run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
+    YOMU_TIMEOUT_SEC=1800 run_logged_ritual "全量升级软件包" pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "全量升级未完全成功（第 $round 轮），继续配置修复。"; step_failed=1; }
+    YOMU_TIMEOUT_SEC=900 run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
+    YOMU_TIMEOUT_SEC=900 run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
     pending="$(pending_upgrade_count)"
     case "$pending" in ''|*[!0-9]*) pending=0 ;; esac
     if [ "$pending" -eq 0 ]; then
@@ -660,7 +722,7 @@ install_one_package() {
   local package_name="$1" group_name="$2" network_attempts=0 root_attempt_done=0 log_file
   log_file="$(mktemp)"
   while true; do
-    if run_with_ritual "$log_file" "正在安装 $package_name" pkg install -y "${apt_keep_opts[@]}" "$package_name"; then
+    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "正在安装 $package_name" pkg install -y "${apt_keep_opts[@]}" "$package_name"; then
       command cat "$log_file"
       rm -f "$log_file"
       record_success
@@ -688,7 +750,7 @@ install_one_package() {
       network_attempts=$((network_attempts + 1))
       warn_msg "$package_name 疑似网络类失败（第 $network_attempts 次换源重试）：换镜像并更新软件源。"
       if ! switch_next_mirror; then
-        pkg update -y >/dev/null 2>&1 || true
+        YOMU_TIMEOUT_SEC=90 run_with_ritual "$log_file" "等待软件源索引" pkg update -y || true
       fi
       continue
     fi
@@ -711,7 +773,7 @@ install_group_latest() {
   local group_name="$1"; shift
   local log_file package_name
   log_file="$(mktemp)"
-  if run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
+  if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
     command cat "$log_file"; rm -f "$log_file"
     for package_name in "$@"; do record_success; done
     ok_msg "上限组已安装（源最新版）：$group_name"
@@ -722,7 +784,7 @@ install_group_latest() {
     link_repair_done=1
     warn_msg "$group_name 疑似动态库代差/postinst 链接失败：自动全量升级到同一代后整组重试。"
     full_upgrade_latest "修复 $group_name 链接失败"
-    if run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
+    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
       command cat "$log_file"; rm -f "$log_file"
       for package_name in "$@"; do record_success; done
       ok_msg "上限组全量升级后已安装（源最新版）：$group_name"
@@ -908,9 +970,9 @@ install_debian_rootfs() {
     cache="$cache_dir/debian-lxc-rootfs.tar.xz"
     echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
     if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
     else
-      curl -fL -C - --retry 5 --connect-timeout 10 -o "$cache" "$url" >&2 || return 1
+      curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
     fi
     if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
       echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
@@ -926,13 +988,13 @@ install_debian_rootfs() {
     src_label='南大NJU lxc镜像'
   else
     echo "⚠ 大陆 lxc 镜像均失败，兜底官方 GitHub rootfs（大陆直连可能不通）……"
-    if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
+    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "官方 GitHub 下载 Debian rootfs" proot-distro install debian; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
     command cat "$log_file"
     echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 2 "$log_file" | tr '\n|' '  ' | cut -c1-200)"
     rm -f "$log_file"; return 1
   fi
   # lxc rootfs 文件在包根目录（strip=0）；先 proot-distro 本地包，失败手动解包。
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 proot-distro install debian > "$log_file" 2>&1 \
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_STRIP_OPT=0 YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 Debian rootfs" proot-distro install debian \
      && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
     command cat "$log_file"; rm -f "$log_file"
     echo "✓ Debian 已从 $src_label 安装。"
@@ -970,13 +1032,13 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
     debian_ready=0
   fi
   if [ "${debian_ready:-0}" -eq 1 ]; then
-    if proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh'; then
+    if YOMU_TIMEOUT_SEC=1200 run_logged_ritual "Debian 中文 locale" proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh'; then
       ok_msg "Debian 简体中文 locale 已生成（zh_CN.UTF-8）。"
     else
       record_failure "模块" "Debian简体中文locale" "locale 生成失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
       warn_msg "Debian 简体中文 locale 设置失败，已记录并跳过。"
     fi
-    if proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef && dpkg --configure -a --force-confold --force-confdef; apt-get --fix-broken install -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef'; then
+    if YOMU_TIMEOUT_SEC=1800 run_logged_ritual "Debian 全量升级" proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef && dpkg --configure -a --force-confold --force-confdef; apt-get --fix-broken install -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef'; then
       ok_msg "proot Debian 已全量升级到其源最新（保留现有配置）。"
     else
       record_failure "模块" "Debian全量升级" "proot Debian apt update/upgrade 未完全成功" "进入 Debian 手动 apt-get update && apt-get upgrade，或重跑安装器"
@@ -996,7 +1058,7 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
     ok_msg "Alpine 已安装，跳过下载（幂等），继续全量升级。"
     alpine_ready=1
-  elif proot-distro install alpine; then
+  elif YOMU_TIMEOUT_SEC=900 run_logged_ritual "下载 Alpine rootfs" proot-distro install alpine; then
     record_success
     ok_msg "Alpine rootfs 已安装（中文与镜像：运行「安装发行版 alpine」补配置）。"
     alpine_ready=1
@@ -1005,7 +1067,7 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
     warn_msg "Alpine 安装失败，已记录并跳过。"
   fi
   if [ "$alpine_ready" -eq 1 ]; then
-    if proot-distro login alpine -- sh -lc 'apk update && apk upgrade'; then
+    if YOMU_TIMEOUT_SEC=900 run_logged_ritual "Alpine 全量升级" proot-distro login alpine -- sh -lc 'apk --timeout 30 update && apk --timeout 30 upgrade'; then
       ok_msg "proot Alpine 已全量升级到其源最新。"
     else
       record_failure "模块" "Alpine全量升级" "proot Alpine apk update/upgrade 未完全成功" "进入 Alpine 手动 apk update && apk upgrade，或重跑安装器"
@@ -1080,8 +1142,10 @@ setup_sillytavern() {
   export GIT_TERMINAL_PROMPT=0
   if [ -d "$tavern_dir/.git" ]; then
     printf "${purple}✦ AI 酒馆已存在，更新中（保护 data/ 用户数据）……${reset}\n"
-    if ! git -C "$tavern_dir" pull --rebase --autostash >/dev/null 2>&1 \
-       && ! git -C "$tavern_dir" pull --rebase --autostash >/dev/null 2>&1; then
+    _tavern_log="$(mktemp)"
+    if ! YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "更新 AI 酒馆" git -C "$tavern_dir" pull --rebase --autostash \
+       && ! YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "更新 AI 酒馆重试" git -C "$tavern_dir" pull --rebase --autostash; then
+      command cat "$_tavern_log"
       record_failure "模块" "安装酒馆" "网络类失败：git pull 更新重试后仍失败（大陆直连 GitHub 可能不通）" "检查网络/代理后运行 bash ~/.config/yomu-termux/安装酒馆.sh"
       warn_msg "AI 酒馆更新失败，已记录，继续使用现有版本。"
     fi
@@ -1094,7 +1158,8 @@ setup_sillytavern() {
     tavern_clone_ok=0
     attempt=1
     while [ "$attempt" -le 3 ]; do
-      if git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir" >/dev/null 2>&1; then
+      _tavern_log="$(mktemp)"
+      if YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "克隆 AI 酒馆" timeout -k 10 600 git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir"; then
         tavern_clone_ok=1
         break
       fi
@@ -1114,8 +1179,9 @@ setup_sillytavern() {
     sed -i 's/^listen:.*/listen: false/; s/^port:.*/port: 8000/' "$tavern_dir/config.yaml"
   fi
   printf "${purple}✦ 安装酒馆 npm 依赖（npmmirror 大陆注册表）……${reset}\n"
-  if (cd "$tavern_dir" && npm install --no-audit --no-fund >/dev/null 2>&1) \
-     || (cd "$tavern_dir" && npm install --no-audit --no-fund >/dev/null 2>&1); then
+  _tavern_log="$(mktemp)"
+  if YOMU_TIMEOUT_SEC=900 run_with_ritual "$_tavern_log" "安装酒馆 npm 依赖" bash -c 'cd "$1" && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2' _ "$tavern_dir" \
+     || YOMU_TIMEOUT_SEC=900 run_with_ritual "$_tavern_log" "安装酒馆 npm 依赖重试" bash -c 'cd "$1" && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2' _ "$tavern_dir"; then
     record_success
     ok_msg "AI 酒馆 SillyTavern 已搭建：输入「酒馆」启动，浏览器开 http://127.0.0.1:8000"
   else
@@ -1138,8 +1204,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if python3 -m pip install --upgrade aider-chat > "$log_file" 2>&1 \
-       || python3 -m pip install --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+    if python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat > "$log_file" 2>&1 \
+       || python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
@@ -1151,18 +1217,18 @@ install_aider() {
   # 路径一：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
     echo "✦ 路径一：proot Debian 内 uv 指定 Python 3.12……"
-    if proot-distro login debian -- bash -lc '
+    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Debian 内隔离安装 aider" proot-distro login debian -- bash -lc '
       set -e
       export DEBIAN_FRONTEND=noninteractive
-      apt-get update -qq
-      apt-get install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
+      apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update -qq
+      apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 install -y -qq python3 python3-venv ca-certificates curl git >/dev/null
       [ -x "$HOME/.aider-venv/bin/uv" ] || { python3 -m venv "$HOME/.aider-venv"; "$HOME/.aider-venv/bin/pip" install -q -i https://pypi.tuna.tsinghua.edu.cn/simple uv || "$HOME/.aider-venv/bin/pip" install -q -i https://mirrors.ustc.edu.cn/pypi/simple uv; }
       export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
       export UV_PYTHON_INSTALL_MIRROR=https://ghfast.top/https://github.com/astral-sh/python-build-standalone/releases/download
       "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat \
         || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
       "$HOME/.local/bin/aider" --version
-    ' > "$log_file" 2>&1; then
+    '; then
       command cat "$log_file"
       mkdir -p "$HOME/.local/bin"
       printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
@@ -1180,10 +1246,10 @@ install_aider() {
   # 路径二：Termux 原生 uv（官方 main 源）隔离
   echo "✦ 路径二：Termux 原生 uv 隔离……"
   if ! command -v uv >/dev/null 2>&1; then
-    pkg install -y uv > "$log_file" 2>&1 || true
+    YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 uv" pkg install -y uv || true
   fi
   if command -v uv >/dev/null 2>&1; then
-    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
+    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "原生 uv 隔离安装 aider" uv tool install --force --python 3.12 aider-chat \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
       command cat "$log_file"
       echo "✓ aider 已隔离安装（路径二原生 uv + Python 3.12），命令 aider 可用。"
@@ -1212,7 +1278,8 @@ if command -v npm >/dev/null 2>&1; then
   for agent_spec in "opencode:opencode-ai" "gemini:@google/gemini-cli" "codex:@openai/codex"; do
     agent_cmd="${agent_spec%%:*}"; agent_pkg="${agent_spec#*:}"
     if command -v "$agent_cmd" >/dev/null 2>&1; then
-      if npm install -g "$agent_pkg@latest" >/dev/null 2>&1; then
+      _agent_log="$(mktemp)"
+      if YOMU_TIMEOUT_SEC=600 run_with_ritual "$_agent_log" "升级 $agent_pkg" npm install -g --fetch-timeout=60000 --fetch-retries=2 "$agent_pkg@latest"; then
         ok_msg "npm 全局代理已升级到最新：$agent_pkg"
       else
         record_failure "模块" "$agent_pkg" "npm 全局升级 @latest 失败（大陆镜像/网络问题）" "运行「全面升级」重试"
@@ -1228,11 +1295,13 @@ clone_or_update() {
   dir="$2"
   export GIT_TERMINAL_PROMPT=0
   if [ -d "$dir/.git" ]; then
-    git -C "$dir" pull --ff-only >/dev/null 2>&1 || git -C "$dir" pull --ff-only >/dev/null 2>&1       || { record_failure "插件" "$dir" "网络类失败：git pull 重试后仍失败" "检查网络/代理后重跑安装器"; warn_msg "插件更新失败，已记录，继续使用现有版本：$dir"; }
+    _plug_log="$(mktemp)"
+    YOMU_TIMEOUT_SEC=300 run_with_ritual "$_plug_log" "更新 Zsh 插件" git -C "$dir" pull --ff-only || YOMU_TIMEOUT_SEC=300 run_with_ritual "$_plug_log" "更新 Zsh 插件重试" git -C "$dir" pull --ff-only       || { record_failure "插件" "$dir" "网络类失败：git pull 重试后仍失败" "检查网络/代理后重跑安装器"; warn_msg "插件更新失败，已记录，继续使用现有版本：$dir"; }
   else
     attempt=1
     while [ "$attempt" -le 3 ]; do
-      if git clone --depth=1 "$repo" "$dir" >/dev/null 2>&1; then
+      _plug_log="$(mktemp)"
+      if YOMU_TIMEOUT_SEC=300 run_with_ritual "$_plug_log" "下载 Zsh 插件" git clone --depth=1 "$repo" "$dir"; then
         return 0
       fi
       rm -rf "$dir"
@@ -1262,7 +1331,7 @@ if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "http
       | select(.name | test("Hinted|VF|NFMono|NFPropo|Narrow|Slim|NR|SL"; "i") | not)
     ] | sort_by(.name | length) | .[0].browser_download_url // empty
   ' "$font_tmp/release.json")"
-  if [ -n "$font_url" ] && curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 180 "$font_url" -o "$font_tmp/font.zip"; then
+  if [ -n "$font_url" ] && curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 180 "$font_url" -o "$font_tmp/font.zip"; then
     unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
     font_file="$(find "$font_tmp/font" -type f \( -iname '*Regular*.ttf' -o -iname '*Regular*.otf' \) | head -n 1)"
     if [ -z "$font_file" ]; then
@@ -1496,7 +1565,7 @@ alias reload='exec zsh'
 
 # 简体中文命令
 更新系统() { 全面升级; }
-安装软件() { pkg install -y "$@"; }
+安装软件() { _yomu_timeout 900 "安装软件 $*" pkg install -y "$@"; }
 卸载软件() { pkg uninstall -y "$@"; }
 搜索软件() { pkg search "$@"; }
 软件信息() { pkg show "$@"; }
@@ -1515,6 +1584,28 @@ alias reload='exec zsh'
 
 # ===== 上限版 v2/v3：toilet / chafa / tmux / Termux:API / 动画 / TUI =====
 _yomu_has() { command -v "$1" >/dev/null 2>&1; }
+# v8.2.2 网络等待熔断：git 低速判死 + 长命令心跳/超时熔断，画面绝不静止挂死
+export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 GIT_TERMINAL_PROMPT=0
+_yomu_timeout() {
+  # $1=超时秒 $2=中文标签 其余=命令。超时杀进程树返回 124；每 10 秒心跳一行。
+  local secs="$1" label="$2"; shift 2
+  echo "✦ $label（心跳守护，超时熔断 ${secs} 秒）……"
+  "$@" &
+  local pid=$! start=$SECONDS elapsed rc=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    elapsed=$((SECONDS - start))
+    if (( elapsed >= secs )); then
+      echo "⚠ 「$label」已等 ${elapsed} 秒达到超时上限，熔断终止并隔离处理（不是死机）。"
+      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; sleep 2
+      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null; return 124
+    fi
+    (( elapsed > 0 && elapsed % 10 == 0 )) && echo "✦ 心跳：$label 进行中，已等 ${elapsed} 秒（超时熔断 ${secs} 秒）"
+  done
+  wait "$pid" || rc=$?
+  return $rc
+}
 
 # Termux:API 守卫式调用：没有同来源 Termux:API 附加应用或权限时静默跳过，
 # 后台执行不阻塞、不刷权限弹窗、不让命令失败。
@@ -2708,7 +2799,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 检查更新() {
   echo '🪐🎀 检查更新（只检查不升级）……'
   export DEBIAN_FRONTEND=noninteractive
-  pkg update -y || echo '⚠ pkg update 失败，检查网络/镜像（网络诊断）。'
+  _yomu_timeout 120 '更新软件源索引' pkg update -y || echo '⚠ pkg update 失败/超时，检查网络/镜像（网络诊断）。'
   echo "— Termux 待升级包：$(_yomu_pending_count) 个 —"
   apt list --upgradable 2>/dev/null | tail -n +2 | head -n 50
   if _yomu_has python3; then
@@ -2723,7 +2814,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   for dir in "$HOME/SillyTavern" "$HOME/.local/share/yomu-termux/plugins/zsh-autosuggestions" "$HOME/.local/share/yomu-termux/plugins/zsh-syntax-highlighting" "$HOME/.local/share/yomu-termux/plugins/zsh-completions"; do
     [[ -d "$dir/.git" ]] || continue
     name="$(basename "$dir")"
-    if git -C "$dir" fetch --quiet 2>/dev/null; then
+    if _yomu_timeout 120 "检查 $name 更新" git -C "$dir" fetch --quiet 2>/dev/null; then
       behind="$(git -C "$dir" rev-list --count 'HEAD..@{u}' 2>/dev/null || echo '?')"
       echo "  $name：落后上游 $behind 个提交"
     else
@@ -2740,23 +2831,23 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   local round
   for round in 1 2; do
     echo "✦ 第 $round 轮：pkg update → pkg upgrade → dpkg 修复 → fix-broken"
-    pkg update -y || echo '⚠ pkg update 失败，继续尝试。'
-    pkg upgrade -y "${apt_opts[@]}" || echo '⚠ pkg upgrade 未完全成功，继续修复。'
-    dpkg --configure -a --force-confold --force-confdef || echo '⚠ 仍有未配置包，继续 fix-broken。'
-    apt-get --fix-broken install -y "${apt_opts[@]}" || echo '⚠ fix-broken 未完全成功。'
+    _yomu_timeout 120 '更新软件源索引' pkg update -y || echo '⚠ pkg update 失败/超时，继续尝试。'
+    _yomu_timeout 1800 '全量升级软件包' pkg upgrade -y "${apt_opts[@]}" || echo '⚠ pkg upgrade 未完全成功/超时，继续修复。'
+    _yomu_timeout 900 '修复未配置软件包' dpkg --configure -a --force-confold --force-confdef || echo '⚠ 仍有未配置包，继续 fix-broken。'
+    _yomu_timeout 900 '修复损坏依赖' apt-get --fix-broken install -y "${apt_opts[@]}" || echo '⚠ fix-broken 未完全成功。'
     [[ "$(_yomu_pending_count)" == '0' ]] && break
   done
   local dir
   for dir in "$HOME/.local/share/yomu-termux/plugins/zsh-autosuggestions" "$HOME/.local/share/yomu-termux/plugins/zsh-syntax-highlighting" "$HOME/.local/share/yomu-termux/plugins/zsh-completions"; do
     [[ -d "$dir/.git" ]] || continue
-    git -C "$dir" pull --ff-only >/dev/null 2>&1 \
+    _yomu_timeout 300 "更新 Zsh 插件 $(basename "$dir")" git -C "$dir" pull --ff-only >/dev/null 2>&1 \
       && echo "✓ Zsh 插件已更新：$(basename "$dir")" \
       || echo "⚠ Zsh 插件更新失败（大陆直连 GitHub 可能不通），保留现有版本：$(basename "$dir")"
   done
   if [[ -d "$HOME/SillyTavern/.git" ]]; then
     echo '✦ AI 酒馆更新到 release 最新（保护 data/）……'
-    git -C "$HOME/SillyTavern" pull --rebase --autostash \
-      && (cd "$HOME/SillyTavern" && npm install --no-audit --no-fund) \
+    _yomu_timeout 600 '更新 AI 酒馆' git -C "$HOME/SillyTavern" pull --rebase --autostash \
+      && _yomu_timeout 900 '安装酒馆 npm 依赖' bash -c 'cd "$1" && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2' _ "$HOME/SillyTavern" \
       && echo '✓ 酒馆已更新。' \
       || echo '⚠ 酒馆更新失败，保留现有版本（检查网络后重跑「酒馆更新」）。'
   fi
@@ -2770,18 +2861,18 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
     for spec in 'opencode:opencode-ai' 'gemini:@google/gemini-cli' 'codex:@openai/codex'; do
       cmd="${spec%%:*}"; pkg_name="${spec#*:}"
       _yomu_has "$cmd" || continue
-      npm install -g "$pkg_name@latest" >/dev/null 2>&1 \
+      _yomu_timeout 600 "升级 $pkg_name" npm install -g --fetch-timeout=60000 --fetch-retries=2 "$pkg_name@latest" >/dev/null 2>&1 \
         && echo "✓ npm 全局代理已升级到最新：$pkg_name" \
         || echo "⚠ npm 全局代理升级失败，保留现有版本：$pkg_name"
     done
   fi
   if _yomu_has proot-distro; then
     if [[ -d "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian" ]]; then
-      proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef' \
+      _yomu_timeout 1800 'proot Debian 全量升级' proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef' \
         && echo '✓ proot Debian 已全量升级。' || echo '⚠ proot Debian 升级未完全成功。'
     fi
     if [[ -d "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine" ]]; then
-      proot-distro login alpine -- sh -lc 'apk update && apk upgrade' \
+      _yomu_timeout 900 'proot Alpine 全量升级' proot-distro login alpine -- sh -lc 'apk --timeout 30 update && apk --timeout 30 upgrade' \
         && echo '✓ proot Alpine 已全量升级。' || echo '⚠ proot Alpine 升级未完全成功。'
     fi
   fi
@@ -2801,7 +2892,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.2.1'
+YOMU_TERMUX_VERSION='8.2.2'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -2943,7 +3034,7 @@ OTA更新() {
   dl_dir="$(_yomu_ota_dir)/ota-download"; mkdir -p "$dl_dir"
   dl_file="$dl_dir/yomu-termux-install-v$latest.sh"
   echo '✦ 下载新版安装器（HTTPS，大陆网络重试）……'
-  if ! curl -fL --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file.part" "$url"; then
+  if ! curl -fL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file.part" "$url"; then
     echo '⚠ 下载失败（大陆网络/源不可达），已失败隔离，现有终端不受影响。稍后重跑「OTA更新」。'
     rm -f "$dl_file.part" "$manifest"; return 1
   fi
@@ -3175,11 +3266,11 @@ _yomu_model_verify() {
     "https://huggingface.co/Qwen/$repo/resolve/main/$file"; do
     echo "✦ 尝试来源：$url"
     if _yomu_has aria2c; then
-      aria2c -x 8 -s 8 -c --max-tries=3 --retry-wait=5 --connect-timeout=20 \
+      aria2c -x 8 -s 8 -c --max-tries=3 --retry-wait=5 --connect-timeout=20 --timeout=60 --lowest-speed-limit=1K \
         -d "$_yomu_model_dir" -o "$file.part" "$url" && ok=1
     fi
     if [[ "$ok" != 1 ]] && _yomu_has curl; then
-      curl -fL -C - --retry 5 --retry-delay 5 --connect-timeout 20 -o "$part" "$url" && ok=1
+      curl -fL -C - --retry 5 --retry-delay 5 --connect-timeout 20 --speed-limit 1024 --speed-time 30 -o "$part" "$url" && ok=1
     fi
     if [[ "$ok" == 1 ]]; then
       local got_bytes
@@ -3299,8 +3390,8 @@ _yomu_pick_model() {
     return $?
   fi
   echo '🪐🎀 酒馆更新中（git pull --rebase --autostash，保护 data/ 角色卡与聊天）……'
-  git -C "$tavern_dir" pull --rebase --autostash \
-    && (cd "$tavern_dir" && npm install --no-audit --no-fund) \
+  _yomu_timeout 600 '更新 AI 酒馆' git -C "$tavern_dir" pull --rebase --autostash \
+    && _yomu_timeout 900 '安装酒馆 npm 依赖' bash -c 'cd "$1" && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2' _ "$tavern_dir" \
     && echo '🎀 酒馆更新完成，输入「酒馆」启动。' \
     || { echo '⚠ 更新失败（大陆直连 GitHub 可能不通），检查网络/代理后重跑「酒馆更新」。'; return 1; }
 }
@@ -3849,7 +3940,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
       echo "  ✗ $host 解析失败或无解析工具"
     fi
   done
-  echo '— 候选镜像可达性/延迟（InRelease 探测）—'
+  echo '— 候选镜像索引拉取探测（Packages.gz 实际拉取，非仅连通）—'
   local -a mirrors=(
     '清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main'
     '北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main'
@@ -3866,7 +3957,10 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   for entry in "${mirrors[@]}"; do
     name="${entry%%|*}"; url="${entry#*|}"
     if command -v curl >/dev/null 2>&1; then
-      t="$(curl -fsSL --connect-timeout 3 --max-time 6 -o /dev/null -w '%{time_total}' "$url/dists/stable/InRelease" 2>/dev/null || printf '999')"
+            probe_out="$(curl -sSL --connect-timeout 3 --max-time 6 -r 0-1023 -o /dev/null -w '%{time_total} %{http_code} %{size_download}' "$url/dists/stable/main/binary-aarch64/Packages.gz" 2>/dev/null || printf '999 000 0')"
+      t="${probe_out%% *}"; probe_rest="${probe_out#* }"; probe_code="${probe_rest%% *}"; probe_size="${probe_rest##* }"
+      case "$probe_code" in 200|206) ;; *) t="999" ;; esac
+      case "$probe_size" in ''|0|*[!0-9]*) t="999" ;; esac
     else
       t='999'
     fi
@@ -3877,8 +3971,8 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
       if (( t < best_t )); then best_t="$t"; best_name="$name"; fi
     fi
   done
-  echo '— pkg update —'
-  if pkg update -y >/dev/null 2>&1; then
+  echo '— pkg update（90 秒超时熔断）—'
+  if _yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1; then
     echo '  ✓ pkg update 成功'
   else
     echo '  ✗ pkg update 失败'
@@ -5217,10 +5311,10 @@ cat > "$config_dir/安装图形外层.sh" <<'EOF_X11'
 # 前提：Termux:X11 的 APK 本体需与 Termux 同来源手动安装，脚本不能替装。
 set -u
 echo '🎀 安装图形外层：先启用 x11-repo……'
-pkg install -y x11-repo || { echo '✗ x11-repo 安装失败，检查网络/镜像后重试。'; exit 1; }
-pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
+timeout -k 10 900 pkg install -y x11-repo || { echo '✗ x11-repo 安装失败，检查网络/镜像后重试。'; exit 1; }
+timeout -k 10 90 pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
 for pkg_name in termux-x11-nightly xfce4 tigervnc pulseaudio dbus; do
-  if pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
+  if timeout -k 10 900 pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
 done
 echo '🎀 图形外层完成。输入「桌面」或 xfce-desktop 启动 XFCE（需已装 Termux:X11 APK）。'
 EOF_X11
@@ -5230,7 +5324,7 @@ cat > "$config_dir/安装Debian简体中文.sh" <<'EOF_DEBIAN'
 #!/data/data/com.termux/files/usr/bin/bash
 # Yōmu proot Debian 完整简体中文一键模块（单次尝试，失败不重试）
 set -u
-command -v proot-distro >/dev/null 2>&1 || pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
+command -v proot-distro >/dev/null 2>&1 || timeout -k 10 900 pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 
 # v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
 # （上游 README 明示），大陆直连必挂。改走大陆 lxc-images 镜像的 Debian trixie
@@ -5251,9 +5345,9 @@ install_debian_rootfs() {
     cache="$cache_dir/debian-lxc-rootfs.tar.xz"
     echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
     if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
+      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
     else
-      curl -fL -C - --retry 5 --connect-timeout 10 -o "$cache" "$url" >&2 || return 1
+      curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
     fi
     if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
       echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
@@ -5333,11 +5427,43 @@ tmp_file="$(mktemp)"
 } > "$tmp_file"
 echo '🎀 补回组件：先全量升级到最新同一代（根治动态库代差）……'
 export DEBIAN_FRONTEND=noninteractive
+export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 GIT_TERMINAL_PROMPT=0
 apt_opts=(-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef)
-pkg update -y || echo '⚠ 软件源更新失败，继续逐个尝试。'
-pkg upgrade -y "${apt_opts[@]}" || echo '⚠ 全量升级未完全成功，继续 dpkg 修复。'
-dpkg --configure -a --force-confold --force-confdef || echo '⚠ 仍有未配置包，继续 fix-broken。'
-apt-get --fix-broken install -y "${apt_opts[@]}" || echo '⚠ fix-broken 未完全成功，继续逐个补回。'
+# v8.2.2：apt 超时熔断持久配置 + 心跳超时助手，任何网络等待不许无限挂起
+mkdir -p "$PREFIX/etc/apt/apt.conf.d" 2>/dev/null || true
+cat > "$PREFIX/etc/apt/apt.conf.d/99-yomu-timeout" <<'EOF_APT_TIMEOUT'
+Acquire::http::Timeout "15";
+Acquire::https::Timeout "15";
+Acquire::ftp::Timeout "15";
+Acquire::Retries "1";
+Acquire::http::Pipeline-Depth "0";
+Acquire::https::Pipeline-Depth "0";
+EOF_APT_TIMEOUT
+yomu_timeout() {
+  local secs="$1" label="$2"; shift 2
+  echo "✦ $label（心跳守护，超时熔断 ${secs} 秒）……"
+  "$@" &
+  local pid=$! start elapsed rc=0
+  start="$(date +%s)"
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1; elapsed=$(( $(date +%s) - start ))
+    if [ "$elapsed" -ge "$secs" ]; then
+      echo "⚠ 「$label」已等 ${elapsed} 秒达到超时上限，熔断终止并隔离处理（不是死机）。"
+      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; sleep 2
+      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null; return 124
+    fi
+    if [ "$elapsed" -gt 0 ] && [ $((elapsed % 10)) -eq 0 ]; then
+      echo "✦ 心跳：$label 进行中，已等 ${elapsed} 秒（超时熔断 ${secs} 秒）"
+    fi
+  done
+  wait "$pid" || rc=$?
+  return "$rc"
+}
+yomu_timeout 120 '更新软件源索引' pkg update -y || echo '⚠ 软件源更新失败/超时，继续逐个尝试。'
+yomu_timeout 1800 '全量升级软件包' pkg upgrade -y "${apt_opts[@]}" || echo '⚠ 全量升级未完全成功/超时，继续 dpkg 修复。'
+yomu_timeout 900 '修复未配置软件包' dpkg --configure -a --force-confold --force-confdef || echo '⚠ 仍有未配置包，继续 fix-broken。'
+yomu_timeout 900 '修复损坏依赖' apt-get --fix-broken install -y "${apt_opts[@]}" || echo '⚠ fix-broken 未完全成功，继续逐个补回。'
 remaining=0
 repaired=0
 while IFS='|' read -r status kind name reason next_step; do
@@ -5352,24 +5478,24 @@ while IFS='|' read -r status kind name reason next_step; do
       # X11 图形包需要 x11-repo 先启用
       case "$name" in
         termux-x11-nightly|xfce4|tigervnc|browsh|termusic|firefox|chromium|libreoffice|lxqt|mate|cinnamon|fluxbox|openbox|i3|sway|dosbox|dosbox-x|code-oss|plasma|wine-stable|qemu-system-x86-64)
-          pkg install -y "${apt_opts[@]}" x11-repo >/dev/null 2>&1 || true
-          pkg update -y >/dev/null 2>&1 || true
+          yomu_timeout 600 '启用 x11-repo' pkg install -y "${apt_opts[@]}" x11-repo >/dev/null 2>&1 || true
+          yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
           ;;
       esac
       # v8.2.1：dnsmasq 等只在 root-repo，主源换镜像永远 locate 不到，先启用 root 源
       case "$name" in
         dnsmasq|btop|tcpdump|tshark)
           echo "✦ $name 在 root-repo（不在主源），启用 root-repo 并指向清华 root 源……"
-          pkg install -y "${apt_opts[@]}" root-repo >/dev/null 2>&1 || true
+          yomu_timeout 600 '启用 root-repo' pkg install -y "${apt_opts[@]}" root-repo >/dev/null 2>&1 || true
           mkdir -p "$PREFIX/etc/apt/sources.list.d"
           printf '# Yōmu 补回 root 源\ndeb https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root root stable\n' > "$PREFIX/etc/apt/sources.list.d/root.list"
-          pkg update -y >/dev/null 2>&1 || true
+          yomu_timeout 90 '等待 root 源索引' pkg update -y >/dev/null 2>&1 || true
           ;;
       esac
       case "$name" in
         ppsspp|scummvm|retroarch|mesa-zink|virglrenderer-android|winetricks|boxedwine|code-server|python-polars)
-          pkg install -y "${apt_opts[@]}" tur-repo >/dev/null 2>&1 || true
-          pkg update -y >/dev/null 2>&1 || true
+          yomu_timeout 600 '启用 tur-repo' pkg install -y "${apt_opts[@]}" tur-repo >/dev/null 2>&1 || true
+          yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
           ;;
       esac
       # v8.0.1：单包补回自动换源轮换（清华/中科大/北外/官方），根治单镜像同步滞后 404
@@ -5381,9 +5507,9 @@ while IFS='|' read -r status kind name reason next_step; do
         '官方主站|https://packages.termux.dev/apt/termux-main'; do
         mirror_name="${mirror_base%%|*}"; mirror_url="${mirror_base#*|}"
         printf '# Yōmu 补回换源：%s\ndeb %s stable main\n' "$mirror_name" "$mirror_url" > "$PREFIX/etc/apt/sources.list"
-        echo "✦ $name 尝试软件源：$mirror_name"
-        pkg update -y > "$repair_log" 2>&1 || { echo "⚠ $mirror_name 更新失败：$(tail -n 1 "$repair_log" | cut -c1-160)"; continue; }
-        if pkg install -y "${apt_opts[@]}" "$name" > "$repair_log" 2>&1; then
+        echo "✦ $name 尝试软件源：$mirror_name（90 秒超时自动换源）"
+        yomu_timeout 90 "等待 $mirror_name 索引" pkg update -y > "$repair_log" 2>&1 || { echo "⚠ $mirror_name 更新失败/超时熔断，换下一源：$(tail -n 1 "$repair_log" | cut -c1-160)"; continue; }
+        if yomu_timeout 900 "补回安装 $name" pkg install -y "${apt_opts[@]}" "$name" > "$repair_log" 2>&1; then
           command cat "$repair_log"; ok=1; echo "✓ $name 已从 $mirror_name 补回，后续沿用该源。"; break
         fi
         command cat "$repair_log"
@@ -5434,10 +5560,10 @@ cat > "$config_dir/安装Root层.sh" <<'EOF_ROOT'
 # 非 root 设备上功能可能受限；默认不启用 root-repo，需要时手动运行本脚本。
 set -u
 echo '🎀 安装 Root 层：启用 root-repo……'
-pkg install -y root-repo || { echo '✗ root-repo 安装失败。'; exit 1; }
-pkg update -y || echo '⚠ 软件源更新失败，继续尝试。'
+timeout -k 10 900 pkg install -y root-repo || { echo '✗ root-repo 安装失败。'; exit 1; }
+timeout -k 10 90 pkg update -y || echo '⚠ 软件源更新失败，继续尝试。'
 for pkg_name in btop tcpdump tshark; do
-  if pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
+  if timeout -k 10 900 pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
 done
 echo '🎀 Root 层完成（btop/tcpdump/tshark 在 root-packages；非 root 抓包被 SELinux 拦截，只能离线读 pcap）。'
 EOF_ROOT
@@ -5449,10 +5575,10 @@ cat > "$config_dir/安装TUR层.sh" <<'EOF_TUR'
 # TUR 由 tur.kcubeterm.com 托管、无已知大陆镜像；失败逐个跳过，不影响主体。
 set -u
 echo '🎀 安装 TUR 社区层：启用 tur-repo（社区源、非官方）……'
-pkg install -y tur-repo || { echo '✗ tur-repo 安装失败，检查网络/代理后重试。'; exit 1; }
-pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
+timeout -k 10 900 pkg install -y tur-repo || { echo '✗ tur-repo 安装失败，检查网络/代理后重试。'; exit 1; }
+timeout -k 10 90 pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
 for pkg_name in ppsspp scummvm retroarch mesa-zink virglrenderer-android winetricks boxedwine code-server python-polars; do
-  if pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过（TUR 无大陆镜像，大陆直连可能不通）。"; fi
+  if timeout -k 10 900 pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过（TUR 无大陆镜像，大陆直连可能不通）。"; fi
 done
 echo '🎀 TUR 社区层完成。模拟器入口：模拟器菜单；浏览器版 VS Code：code-server --bind-addr 127.0.0.1:8080'
 EOF_TUR
@@ -5464,10 +5590,10 @@ cat > "$config_dir/安装桌面全家桶.sh" <<'EOF_DESKTOPS'
 # 原生无完整 GNOME/LXDE（官方 x11 源无元包），Sway 为 Wayland 实验项不默认装。
 set -u
 echo '🎀 安装桌面全家桶：先启用 x11-repo……'
-pkg install -y x11-repo || { echo '✗ x11-repo 安装失败，检查网络/镜像后重试。'; exit 1; }
-pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
+timeout -k 10 900 pkg install -y x11-repo || { echo '✗ x11-repo 安装失败，检查网络/镜像后重试。'; exit 1; }
+timeout -k 10 90 pkg update -y || echo '⚠ 软件源更新失败，继续尝试安装。'
 for pkg_name in termux-x11-nightly xfce4 lxqt mate cinnamon fluxbox openbox i3 plasma mesa virglrenderer pipewire pulseaudio dbus dosbox dosbox-x code-oss; do
-  if pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
+  if timeout -k 10 900 pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
 done
 echo '🎀 桌面全家桶完成。输入「桌面菜单」选择桌面（XFCE 首选最稳，Plasma/Cinnamon 重型）。'
 echo 'GPU 说明：真我GT5 骁龙8Gen2/Adreno740 可试 mesa-zink+virglrenderer-android（TUR 层）；失败回退软件渲染，不影响桌面启动。音频用 pulseaudio，pipewire 不替代它。'
@@ -5479,10 +5605,10 @@ cat > "$config_dir/安装虚拟化层.sh" <<'EOF_VIRT'
 # Yōmu 虚拟化层一键模块：QEMU + Wine 引擎（不默认下载系统镜像/游戏）
 set -u
 echo '🎀 安装虚拟化层：QEMU 无头引擎 + X11 图形版 + Wine……'
-pkg install -y qemu-system-x86-64-headless || echo '⚠ qemu-system-x86-64-headless 安装失败，已跳过。'
-pkg install -y x11-repo && pkg update -y || echo '⚠ x11-repo 启用失败，跳过图形版 QEMU/Wine。'
+timeout -k 10 900 pkg install -y qemu-system-x86-64-headless || echo '⚠ qemu-system-x86-64-headless 安装失败，已跳过。'
+pkg install -y x11-repo && timeout -k 10 90 pkg update -y || echo '⚠ x11-repo 启用失败，跳过图形版 QEMU/Wine。'
 for pkg_name in qemu-system-x86-64 wine-stable hangover hangover-wowbox64; do
-  if pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
+  if timeout -k 10 900 pkg install -y "$pkg_name"; then echo "✓ $pkg_name"; else echo "⚠ $pkg_name 安装失败，已跳过。"; fi
 done
 echo '🎀 虚拟化层完成。入口：虚拟机（QEMU 说明）、Wine运行 程序.exe。'
 echo '限制：无 root 无 KVM 硬件加速，x86 系统全模拟很慢；Winlator 类方案是独立安卓应用，不在 Termux 内。'
@@ -5506,13 +5632,13 @@ case "$alias_name" in
      echo '体积量级：Alpine 约10MB、Ubuntu/Debian 约100MB、Fedora 约230MB、Kali GB量级；装桌面再加 0.5–3GB。'
      exit 1 ;;
 esac
-command -v proot-distro >/dev/null 2>&1 || pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
+command -v proot-distro >/dev/null 2>&1 || timeout -k 10 900 pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 echo "🎀 星云仪式：安装发行版 $alias_name（rootfs 下载，大陆网络可能慢，失败可重跑）……"
 if proot-distro login "$alias_name" -- true >/dev/null 2>&1; then
   echo "✓ $alias_name 已安装，跳过下载。"
-elif proot-distro install "$alias_name"; then
+elif timeout -k 10 900 proot-distro install "$alias_name"; then
   echo "✓ $alias_name 已安装（别名方式）。"
-elif proot-distro install "$image"; then
+elif timeout -k 10 900 proot-distro install "$image"; then
   echo "✓ $alias_name 已安装（镜像 $image 方式）。"
 else
   echo "✗ $alias_name 安装失败：检查网络/代理/空间后重跑本脚本。Kali 体积 GB 量级且不在官方别名表。"
@@ -5555,16 +5681,16 @@ echo '🎀 AI 外层：1 编译 whisper.cpp（模型另下） 2 编译 stable-di
 printf '请选择：'; read -r choice
 case "$choice" in
   1)
-    pkg install -y git cmake clang || { echo '✗ 依赖安装失败。'; exit 1; }
+    timeout -k 10 900 pkg install -y git cmake clang || { echo '✗ 依赖安装失败。'; exit 1; }
     mkdir -p "$HOME/yomu-ai" && cd "$HOME/yomu-ai" || exit 1
-    [ -d whisper.cpp ] || git clone --depth 1 https://github.com/ggml-org/whisper.cpp || { echo '✗ GitHub 克隆失败（大陆直连可能不通，检查代理后重试）。'; exit 1; }
+    [ -d whisper.cpp ] || timeout -k 10 600 git clone --depth 1 https://github.com/ggml-org/whisper.cpp || { echo '✗ GitHub 克隆失败（大陆直连可能不通，检查代理后重试）。'; exit 1; }
     cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build whisper.cpp/build -j4 \
       && echo '🎀 whisper.cpp 编译完成：~/yomu-ai/whisper.cpp/build/bin/whisper-cli。模型按需下载：base-q5_1 约57MB / small-q5_1 约181MB（中文建议 small）。' \
       || echo '✗ 编译失败，看上方报错。' ;;
   2)
-    pkg install -y git cmake clang || { echo '✗ 依赖安装失败。'; exit 1; }
+    timeout -k 10 900 pkg install -y git cmake clang || { echo '✗ 依赖安装失败。'; exit 1; }
     mkdir -p "$HOME/yomu-ai" && cd "$HOME/yomu-ai" || exit 1
-    [ -d stable-diffusion.cpp ] || git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp || { echo '✗ GitHub 克隆失败（大陆直连可能不通，检查代理后重试）。'; exit 1; }
+    [ -d stable-diffusion.cpp ] || timeout -k 10 600 git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp || { echo '✗ GitHub 克隆失败（大陆直连可能不通，检查代理后重试）。'; exit 1; }
     cmake -S stable-diffusion.cpp -B stable-diffusion.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build stable-diffusion.cpp/build -j4 \
       && echo '🎀 stable-diffusion.cpp 编译完成：~/yomu-ai/stable-diffusion.cpp/build/bin/sd-cli。SD1.5 模型约2GB+ 按需自备，CPU 512x512 出图以分钟计。' \
       || echo '✗ 编译失败，看上方报错。' ;;
@@ -5591,7 +5717,7 @@ if [ "$avail_kb" -lt 1048576 ]; then
 fi
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   echo '🎀 先安装 nodejs（酒馆需要 Node.js 20+）……'
-  pkg install -y nodejs || { echo '✗ nodejs 安装失败。'; exit 1; }
+  timeout -k 10 900 pkg install -y nodejs || { echo '✗ nodejs 安装失败。'; exit 1; }
 fi
 node_major="$(node -v 2>/dev/null | sed 's/^v//; s/\..*//')"
 case "$node_major" in ''|*[!0-9]*) node_major=0 ;; esac
@@ -5616,7 +5742,7 @@ else
   clone_ok=0
   attempt=1
   while [ "$attempt" -le 3 ]; do
-    if git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir"; then
+    if timeout -k 10 600 git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir"; then
       clone_ok=1
       break
     fi
@@ -5632,8 +5758,8 @@ if [ ! -f "$tavern_dir/config.yaml" ] && [ -f "$tavern_dir/default/config.yaml" 
   echo '🎀 安全默认：只监听 127.0.0.1:8000，不开局域网/公网。'
 fi
 echo '🎀 安装酒馆 npm 依赖（npmmirror）……'
-if (cd "$tavern_dir" && npm install --no-audit --no-fund) \
-   || (cd "$tavern_dir" && npm install --no-audit --no-fund); then
+if (cd "$tavern_dir" && timeout -k 10 900 npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2) \
+   || (cd "$tavern_dir" && timeout -k 10 900 npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=2); then
   echo '🎀 AI 酒馆搭建完成。输入「酒馆」启动，浏览器开 http://127.0.0.1:8000'
   echo '🎀 本地模型对接与安全说明：输入「酒馆说明」。'
 else
@@ -5694,13 +5820,13 @@ fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
 record() { printf '失败|模块|我的世界服务器|%s|%s\n' "$1" "$2" >> "$fail_list"; }
 command -v java >/dev/null 2>&1 || { echo '⚠ 未装 Java，先 pkg install -y openjdk-21'; record 'openjdk-21 未安装' 'pkg install -y openjdk-21 后重跑本模块'; exit 1; }
 echo "⛏ 下载 Minecraft $MC_VERSION 官方 server.jar（piston-meta 清单解析 + SHA-1 校验）……"
-manifest="$(curl -fsSL --retry 3 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)" || { echo '✗ piston-meta 清单下载失败（大陆网络可能不通）。'; record 'piston-meta 清单下载失败' '检查网络/代理后重跑本模块'; exit 1; }
+manifest="$(curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)" || { echo '✗ piston-meta 清单下载失败（大陆网络可能不通）。'; record 'piston-meta 清单下载失败' '检查网络/代理后重跑本模块'; exit 1; }
 version_url="$(printf '%s' "$manifest" | jq -r --arg v "$MC_VERSION" '.versions[] | select(.id==$v) | .url')"
 [ -n "$version_url" ] && [ "$version_url" != "null" ] || { echo "✗ 清单里没有版本 $MC_VERSION"; exit 1; }
-meta="$(curl -fsSL --retry 3 "$version_url")" || { echo '✗ 版本元数据下载失败。'; record '版本元数据下载失败' '检查网络后重跑'; exit 1; }
+meta="$(curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 "$version_url")" || { echo '✗ 版本元数据下载失败。'; record '版本元数据下载失败' '检查网络后重跑'; exit 1; }
 jar_url="$(printf '%s' "$meta" | jq -r '.downloads.server.url')"
 jar_sha1="$(printf '%s' "$meta" | jq -r '.downloads.server.sha1')"
-curl -fL --retry 3 -C - -o "$dir/server.jar" "$jar_url" || { echo '✗ server.jar 下载失败。'; record 'server.jar 下载失败' '检查网络后重跑，支持断点续传'; exit 1; }
+curl -fL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --retry 3 -C - -o "$dir/server.jar" "$jar_url" || { echo '✗ server.jar 下载失败。'; record 'server.jar 下载失败' '检查网络后重跑，支持断点续传'; exit 1; }
 echo "$jar_sha1  $dir/server.jar" | sha1sum -c - || { echo '✗ SHA-1 校验失败，文件已损坏，请删后重跑。'; record 'server.jar SHA-1 校验失败' '删除 ~/minecraft-server/server.jar 后重跑'; exit 1; }
 if [ ! -f "$dir/eula.txt" ]; then
   echo '📜 Mojang EULA：https://aka.ms/MinecraftEULA'
@@ -5730,8 +5856,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if python3 -m pip install --upgrade aider-chat > "$log_file" 2>&1 \
-       || python3 -m pip install --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+    if python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat > "$log_file" 2>&1 \
+       || python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
@@ -5772,7 +5898,7 @@ install_aider() {
   # 路径二：Termux 原生 uv（官方 main 源）隔离
   echo "✦ 路径二：Termux 原生 uv 隔离……"
   if ! command -v uv >/dev/null 2>&1; then
-    pkg install -y uv > "$log_file" 2>&1 || true
+    timeout -k 10 600 pkg install -y uv > "$log_file" 2>&1 || true
   fi
   if command -v uv >/dev/null 2>&1; then
     if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
@@ -5808,9 +5934,9 @@ cat <<'说明'
 说明
 printf '请选择：'; read -r choice
 case "$choice" in
-  1) npm install -g opencode-ai@latest || printf '失败|模块|opencode|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
-  2) npm install -g @google/gemini-cli@latest || printf '失败|模块|gemini-cli|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
-  3) npm install -g @openai/codex@latest || printf '失败|模块|codex|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
+  1) timeout -k 10 600 npm install -g --fetch-timeout=60000 --fetch-retries=2 opencode-ai@latest || printf '失败|模块|opencode|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
+  2) timeout -k 10 600 npm install -g --fetch-timeout=60000 --fetch-retries=2 @google/gemini-cli@latest || printf '失败|模块|gemini-cli|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
+  3) timeout -k 10 600 npm install -g --fetch-timeout=60000 --fetch-retries=2 @openai/codex@latest || printf '失败|模块|codex|npm 安装失败|检查 npm 镜像后重跑\n' >> "$fail_list" ;;
   *) echo '已跳过。' ;;
 esac
 EOF_AGENT
@@ -5829,7 +5955,7 @@ echo '⚠ 仅限自有/授权测试；与 proot kali 通用发行版不同，这
 printf '确认安装请输入「安装」回车：'; read -r answer
 [ "$answer" = "安装" ] || { echo '已取消。'; exit 0; }
 cd "$HOME" || exit 1
-wget -O install-nethunter-termux https://offs.ec/2MceZWr || { echo '✗ 官方安装脚本下载失败（大陆网络可能不通）。'; printf '失败|模块|NetHunter|官方脚本下载失败|检查网络/代理后重跑安装NetHunter.sh\n' >> "$fail_list"; exit 1; }
+wget --timeout=30 --tries=3 -O install-nethunter-termux https://offs.ec/2MceZWr || { echo '✗ 官方安装脚本下载失败（大陆网络可能不通）。'; printf '失败|模块|NetHunter|官方脚本下载失败|检查网络/代理后重跑安装NetHunter.sh\n' >> "$fail_list"; exit 1; }
 echo '官方脚本 SHA-256（自行与 Kali 官方渠道核对）：'; sha256sum install-nethunter-termux
 chmod +x install-nethunter-termux
 ./install-nethunter-termux || { echo '✗ NetHunter 安装失败。'; printf '失败|模块|NetHunter|官方安装器执行失败|查看上方报错后重跑\n' >> "$fail_list"; exit 1; }
@@ -5847,8 +5973,8 @@ dir="$HOME/adguardhome"; mkdir -p "$dir"
 fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
 if [ ! -x "$dir/AdGuardHome" ]; then
   echo '🪐 下载 AdGuard Home 官方 linux_arm64 发布包……'
-  url="$(curl -fsSL --retry 3 https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest | jq -r '.assets[] | select(.name|test("linux_arm64.tar.gz$")) | .browser_download_url' | head -n1)"
-  if [ -z "$url" ] || [ "$url" = "null" ] || ! curl -fL --retry 3 -o /tmp/adguardhome.tar.gz "$url"; then
+  url="$(curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest | jq -r '.assets[] | select(.name|test("linux_arm64.tar.gz$")) | .browser_download_url' | head -n1)"
+  if [ -z "$url" ] || [ "$url" = "null" ] || ! curl -fL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 600 --retry 3 -o /tmp/adguardhome.tar.gz "$url"; then
     echo '✗ AdGuard Home 下载失败（GitHub 大陆直连可能不通）。'
     printf '失败|模块|DNS去广告|AdGuard Home 官方包下载失败|检查网络/代理后重跑安装DNS去广告.sh\n' >> "$fail_list"; exit 1
   fi
@@ -5957,7 +6083,7 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：三顽固根治版 v8.2.1 主安装器（完整包含 v8.2，版本 8.2.1）
+- `yomu-termux-install.sh`：选源熔断版 v8.2.2 主安装器（完整包含 v8.2.1，版本 8.2.2）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
@@ -5972,6 +6098,19 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
   断点续传多源+SHA-256 校验+手动解包兜底；aider 因 PyPI 版要求 Python<3.13，
   系统 Python 3.14 改走 proot Debian + uv 指定 Python 3.12 隔离安装。
 - 失败清单透传真实报错尾行，不再只有笼统原因。
+
+## v8.2.2 选源熔断版（真机卡死修复）
+- 根因：测速只测连通延迟，选中镜像后 pkg update 拉索引无超时、输出被静默重定向，
+  镜像索引同步异常/连接挂起时无限等待且画面静止，像死机。
+- 选源全链路熔断：测速改测 Packages.gz 索引实际拉取（Range 首 1KB，要求 200/206
+  且有字节）；尝试每个源时心跳守护显示已等时长，90 秒超时自动换下一候选源，
+  全部失败才回退官方并中文说明。
+- apt 持久超时配置（apt.conf.d/99-yomu-timeout：连接/读取 15 秒、重试 1 次），
+  安装器/补回/全面升级/一键模块所有 apt 调用统一生效。
+- 所有长耗时网络步骤心跳+熔断：预检全量升级、包组/单包安装、补回换源、Debian
+  下载（低速判死）、酒馆 git/npm、Zsh 插件、aider、OTA/模型下载、网络诊断；
+  git 全局低速熔断（<1KB/s 持续 30 秒判死）。画面绝不静止挂死，卡住会中文提示
+  在等什么、已等多久、超时后自动动作。
 
 ## v8.2.1 三顽固根治版（dnsmasq / Debian / aider）
 - dnsmasq 只在 root-repo 不在主源（换镜像永远 Unable to locate）：安装/补回自动启用 root-repo 并指向当前镜像 root 源；无 root 只能绑高端口（如 5353）转发，53/DHCP 需 root，去广告主力仍是 AdGuard 5353。
@@ -6019,7 +6158,8 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 
 ## 死线一：中国大陆网络适配
 - 官方 main/x11/root 源：自动探测官方主站与大陆镜像（清华/北外/中科大/华科/南大/
-  重邮/上海交大/阿里云等），选最快可达写入，更新失败自动换源，全部失败才报错记录。
+  重邮/上海交大/阿里云等），测索引实际拉取选最快可达写入；每源 90 秒超时熔断
+  自动换源，全部失败才报错记录（v8.2.2）。
 - TUR 社区源（tur.kcubeterm.com）无已知大陆镜像：失败隔离、逐个跳过、记入清单，
   主体不依赖它装完；「安装TUR层」模块可重试。TUR 是社区预编译包、非 Termux 官方包，
   有 GPG 签名防传输篡改，但供应链信任低于官方源，只装白名单包。

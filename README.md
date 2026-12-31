@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.2.1 三顽固根治版 / Three-Stubborn-Failures Edition · Latest
+## v8.2.2 选源熔断版 / Mirror-Fuse Edition · Latest
+
+真机卡死紧急修复：测速改测 Packages.gz 索引实际拉取；每源心跳守护+90 秒超时自动换源；apt 持久超时配置（15 秒/重试 1 次）全链路生效；所有长耗时网络步骤心跳+熔断（预检升级/包组安装/补回换源/Debian 下载/酒馆 git·npm/插件/aider/OTA·模型下载/网络诊断），git 低速判死，画面绝不静止挂死。Real-device freeze hotfix: probing fetches the actual Packages.gz index; per-mirror heartbeat with 90s auto-switch; persistent apt timeouts across installer/repair/upgrade/modules; heartbeat+fuse on every long network step with global git low-speed kill — the screen never hangs silently.
+
+## v8.2.1 三顽固根治版 / Three-Stubborn-Failures Edition
 
 dnsmasq 查实只在 root-repo 不在主源：安装/补回自动启用 root-repo（无 root 高端口可用，53/DHCP 需 root）。Debian 改走大陆 lxc-images 镜像 rootfs（清华主、南大备，SHA256SUMS 校验），官方 GitHub 兜底。aider 双路径（Debian+uv 3.12 主、原生 uv 兜底，双路尾行透传）。失败清单去嵌套。dnsmasq verified root-repo-only with auto-enable; Debian via mainland lxc-images mirrors with checksum verification; aider dual-path with honest glibc/Bionic labeling; failure list de-nested.
 
