@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.1.0 深渊仪式版 / Abyss Ritual Edition · Latest
+## v8.2.0 刚需体检版 / Essentials Checkup Edition · Latest
+
+社区刚需共识补齐：「刚需体检」一键全检（存储/保活/备份/SSH/剪贴板/通知/tmux/空间/源/OTA/API 权限逐项/Boot/Widget/附加应用，✓/⚠/✗+修复命令，手动授权诚实引导不假装）+ 存储授权/后台保活（phantom 子进程限制中文说明）/完整备份恢复/SSH体检/密钥登录/文件互传/孤儿包清理/空间监控/故障自救/安全体检/刚需菜单。底层核查修复：并发锁防双开、Ctrl+C 信号清理、临时文件注册清理、.zshrc 写后校验回滚、OTA .part 原子改名、日志备份轮转、权限 700。Community-consensus essentials: one-command checkup with honest manual-grant guidance, storage/keep-alive/full-backup/SSH/file-transfer/orphan-cleanup/space-monitor/rescue/security commands, plus underlayer fixes (concurrency lock, signal cleanup, temp registry, config syntax rollback, atomic OTA download, log rotation).
+
+## v8.1.0 深渊仪式版 / Abyss Ritual Edition
 
 安装全程仪式（开场五神剪影+巨眼睁开+铭文逐字、安装中星轨进度/触手巨眼守护并行动画、终幕五神环绕星云爆发，全部原创字符画）+ 刚需仪表（进度百分比、剩余储存、已用时/预计剩余、当前源）+ 五神图鉴/巨眼窥视命令 + 中文化拉满。Ritual throughout the install (opening god silhouettes, opening eye, inscription; star-orbit progress with guardian animations; nebula-burst finale — all original character art), resident dashboard (progress %, remaining storage, elapsed/ETA, mirror), five-god codex and eye-gaze commands, full Simplified-Chinese output.
 

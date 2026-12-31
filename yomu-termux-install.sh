@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 深渊仪式版 v8.1（完整包含 v1-v8.0.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 刚需体检版 v8.2（完整包含 v1-v8.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.1.0"
+YOMU_VERSION="8.2.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -136,6 +136,7 @@ run_with_ritual() {
   fi
   "$@" > "$log_file" 2>&1 &
   local pid=$! frame=0 rc=0 kb gb
+  YOMU_BG_PID="$pid"; YOMU_CURRENT_LOG="$log_file"
   local frames=("~~~触手蠕动~~~" "👁 巨眼窥视" "✦ 星轨旋转 ✦" "🎀 蝴蝶结守护" "◉ 瞳孔转动")
   while kill -0 "$pid" 2>/dev/null; do
     kb="$(ritual_free_space)"; gb=$(( kb / 1024 / 1024 ))
@@ -146,6 +147,7 @@ run_with_ritual() {
     sleep 0.25
   done
   wait "$pid" || rc=$?
+  YOMU_BG_PID=""; YOMU_CURRENT_LOG=""
   printf '\r\033[K'
   return "$rc"
 }
@@ -182,7 +184,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 深渊仪式版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 刚需体检版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -216,7 +218,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 深渊仪式版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 刚需体检版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -249,6 +251,62 @@ ok_msg() { printf "${cyan}✓ %s${reset}\n" "$1"; }
 warn_msg() { printf "${gold}⚠ %s${reset}\n" "$1"; }
 fail_msg() { printf "${red}✗ %s${reset}\n" "$1"; }
 
+
+# ===== v8.2 底层核查修复：并发锁 / 信号处理 / 临时文件清理 / 终端状态恢复 =====
+# 并发锁：mkdir 原子占锁防双开安装互相踩配置；锁内记 PID，死锁（进程已亡）自动回收。
+YOMU_LOCK_DIR="$config_dir/.install.lock"
+YOMU_LOCK_OWNED=0
+YOMU_BG_PID=""
+YOMU_CURRENT_LOG=""
+YOMU_TMP_PATHS=()
+yomu_tmp_register() { [ -n "${1:-}" ] && YOMU_TMP_PATHS+=("$1"); }
+YOMU_CLEANED=0
+yomu_cleanup() {
+  [ "$YOMU_CLEANED" -eq 1 ] && return 0
+  YOMU_CLEANED=1
+  # 杀掉仪式并行后台进程及其子进程，防残留/僵尸；恢复光标与颜色；清临时文件；释放锁。
+  if [ -n "$YOMU_BG_PID" ]; then
+    pkill -TERM -P "$YOMU_BG_PID" 2>/dev/null || true
+    kill -TERM "$YOMU_BG_PID" 2>/dev/null || true
+    wait "$YOMU_BG_PID" 2>/dev/null || true
+    YOMU_BG_PID=""
+  fi
+  printf '\033[?25h%s\n' "$reset"
+  [ -n "$YOMU_CURRENT_LOG" ] && rm -f "$YOMU_CURRENT_LOG"
+  local _tp
+  for _tp in "${YOMU_TMP_PATHS[@]:-}"; do
+    [ -n "$_tp" ] && rm -rf "$_tp"
+  done
+  if [ "$YOMU_LOCK_OWNED" -eq 1 ]; then
+    rm -rf "$YOMU_LOCK_DIR"
+    YOMU_LOCK_OWNED=0
+  fi
+}
+yomu_on_signal() {
+  printf '\n%s⚠ 收到中断信号，正在清理后台进程/临时文件并恢复终端……%s\n' "$gold" "$reset"
+  yomu_cleanup
+  printf '%s🎀 已安全中断：已装组件保留，配置有安装前备份，重跑安装器可原地继续（幂等）。%s\n' "$cyan" "$reset"
+  exit "$1"
+}
+if [ -z "${YOMU_NO_LOCK:-}" ]; then
+  mkdir -p "$config_dir"
+  if ! mkdir "$YOMU_LOCK_DIR" 2>/dev/null; then
+    _lock_pid="$(cat "$YOMU_LOCK_DIR/pid" 2>/dev/null || echo '')"
+    if [ -n "$_lock_pid" ] && kill -0 "$_lock_pid" 2>/dev/null; then
+      fail_msg "已有另一个 Yōmu 安装器在运行（PID $_lock_pid），拒绝双开以免配置互踩。等它跑完，或确认它已死后删除 $YOMU_LOCK_DIR 再重跑。"
+      exit 1
+    fi
+    warn_msg "发现失效安装锁（原进程已不在），自动回收后继续。"
+    rm -rf "$YOMU_LOCK_DIR"
+    mkdir "$YOMU_LOCK_DIR" || { fail_msg "无法取得安装锁：$YOMU_LOCK_DIR"; exit 1; }
+  fi
+  printf '%s\n' "$$" > "$YOMU_LOCK_DIR/pid"
+  YOMU_LOCK_OWNED=1
+fi
+trap 'yomu_on_signal 130' INT
+trap 'yomu_on_signal 143' TERM
+trap 'yomu_cleanup' EXIT
+
 ritual_opening
 
 if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
@@ -257,7 +315,7 @@ if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
 fi
 
 if [ -f "$HOME/.zshrc" ] && grep -q "神楽坂妖夢" "$HOME/.zshrc" 2>/dev/null; then
-  ok_msg "检测到现有 Yōmu 配置：将原地升级到深渊仪式版 v8.1（完整包含 v1-v8.0.1），先完整备份，不用卸载、不用先恢复。"
+  ok_msg "检测到现有 Yōmu 配置：将原地升级到刚需体检版 v8.2（完整包含 v1-v8.1），先完整备份，不用卸载、不用先恢复。"
 fi
 
 section "第 1 步：备份当前配置（原地升级前）"
@@ -321,7 +379,12 @@ for file in \
   "$HOME/.config/yomu-termux/ota.conf" \
   "$HOME/.shortcuts/OTA更新.sh" \
   "$HOME/.shortcuts/OTA检查.sh" \
-  "$HOME/.shortcuts/OTA设置.sh"; do
+  "$HOME/.shortcuts/OTA设置.sh" \
+  "$HOME/.shortcuts/刚需体检.sh" \
+  "$HOME/.shortcuts/刚需菜单.sh" \
+  "$HOME/.shortcuts/完整备份.sh" \
+  "$HOME/.shortcuts/空间监控.sh" \
+  "$HOME/.shortcuts/故障自救.sh"; do
   if [ -e "$file" ]; then
     relative_path="${file#$HOME/}"
     mkdir -p "$backup_dir/$(dirname "$relative_path")"
@@ -329,6 +392,29 @@ for file in \
   fi
 done
 ok_msg "旧配置已备份到：$backup_dir"
+# v8.2 底层：权限最小化 + 日志轮转 + 备份轮转（空间紧，防日志/备份无限膨胀）
+chmod 700 "$config_dir" "$backup_dir" 2>/dev/null || true
+for _log in "$config_dir"/*.log; do
+  [ -f "$_log" ] || continue
+  _log_size="$(stat -c %s "$_log" 2>/dev/null || echo 0)"
+  if [ "$_log_size" -gt 2097152 ]; then
+    tail -c 524288 "$_log" > "$_log.rotate" && mv "$_log.rotate" "$_log"
+    ok_msg "日志已轮转（>2MB 只留尾部 512KB）：$_log"
+  fi
+done
+# 配置备份只留最近 5 份、OTA 备份只留最近 3 份（只动 Yōmu 自家目录，逐份报明）
+_prune_old() {
+  local _keep="$1"; shift
+  local _n=0 _d
+  for _d in $(ls -dt "$@" 2>/dev/null); do
+    _n=$((_n + 1))
+    if [ "$_n" -gt "$_keep" ]; then
+      rm -rf "$_d" && ok_msg "旧备份已轮转删除（只留最近 $_keep 份）：$_d"
+    fi
+  done
+}
+_prune_old 5 "$HOME"/.yomu-termux-backup-*
+_prune_old 3 "$config_dir"/ota-backup/*
 
 # v8 失败/跳过清单：逐项记录，结尾汇总，补回组件命令读取重试。
 failure_file="$config_dir/安装失败清单.txt"
@@ -362,7 +448,7 @@ sources_backup_dir="$backup_dir/apt-sources"
 sources_backed_up=0
 root_repo_enabled=0
 [ -f "$apt_dir/sources.list.d/root.list" ] && root_repo_enabled=1
-mirror_order_file="$(mktemp)"
+mirror_order_file="$(mktemp)"; yomu_tmp_register "$mirror_order_file"
 mirror_index=0
 selected_mirror_name=""
 mirror_candidates() {
@@ -1078,7 +1164,7 @@ clone_or_update "https://github.com/zsh-users/zsh-completions" "$plugin_dir/zsh-
 ok_msg "历史建议、语法高亮、补全增强已准备"
 
 section "第 4 步：下载 Maple Mono NF CN 简体中文仪式字体"
-font_tmp="$(mktemp -d)"
+font_tmp="$(mktemp -d)"; yomu_tmp_register "$font_tmp"
 font_ok=0
 font_version=""
 if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json"; then
@@ -1644,7 +1730,8 @@ Git界面() { _yomu_run lazygit "$@"; }
 仪式菜单() {
   if _yomu_has gum; then
     local choice
-    choice="$(printf '星云
+    choice="$(printf '刚需体检
+星云
 仪式
 五神图鉴
 巨眼窥视
@@ -1662,7 +1749,7 @@ OTA检查
 ' \
       | gum choose --header '🎀 Yōmu 仪式菜单')" || return 130
     case "$choice" in
-      星云) 星云 ;; 仪式) 仪式 ;; 五神图鉴) 五神图鉴 ;; 巨眼窥视) 巨眼窥视 ;; 待机) 待机 ;; 待机设置) 待机设置 ;; 全面升级) 全面升级 ;; 检查更新) 检查更新 ;; OTA更新) OTA更新 ;; OTA检查) OTA检查 ;; 深渊) 深渊 ;; 星雨) 星雨 ;;
+      刚需体检) 刚需体检 ;; 星云) 星云 ;; 仪式) 仪式 ;; 五神图鉴) 五神图鉴 ;; 巨眼窥视) 巨眼窥视 ;; 待机) 待机 ;; 待机设置) 待机设置 ;; 全面升级) 全面升级 ;; 检查更新) 检查更新 ;; OTA更新) OTA更新 ;; OTA检查) OTA检查 ;; 深渊) 深渊 ;; 星雨) 星雨 ;;
       水族馆) 水族馆 ;; 系统信息) 系统信息 ;; 中文帮助) 中文帮助 ;;
     esac
   else
@@ -2629,7 +2716,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.1.0'
+YOMU_TERMUX_VERSION='8.2.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -2771,10 +2858,11 @@ OTA更新() {
   dl_dir="$(_yomu_ota_dir)/ota-download"; mkdir -p "$dl_dir"
   dl_file="$dl_dir/yomu-termux-install-v$latest.sh"
   echo '✦ 下载新版安装器（HTTPS，大陆网络重试）……'
-  if ! curl -fL --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file" "$url"; then
+  if ! curl -fL --connect-timeout 10 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file.part" "$url"; then
     echo '⚠ 下载失败（大陆网络/源不可达），已失败隔离，现有终端不受影响。稍后重跑「OTA更新」。'
-    rm -f "$dl_file" "$manifest"; return 1
+    rm -f "$dl_file.part" "$manifest"; return 1
   fi
+  mv -f "$dl_file.part" "$dl_file"
   actual_size="$(stat -c %s "$dl_file" 2>/dev/null || wc -c < "$dl_file" | tr -d ' ')"
   if [[ "$actual_size" != "$size" ]]; then
     echo "✗ 下载大小不符（期望 $size，实际 $actual_size），拒绝执行并删除坏文件。"
@@ -2785,7 +2873,11 @@ OTA更新() {
     echo '✗ SHA-256 校验失败，拒绝执行并删除坏文件（防篡改/防损坏）。'
     rm -f "$dl_file" "$manifest"; return 1
   fi
-  echo '✓ SHA-256 校验通过。'
+  if ! bash -n "$dl_file" 2>/dev/null; then
+    echo '✗ 新版安装器语法校验失败，拒绝执行并删除坏文件。'
+    rm -f "$dl_file" "$manifest"; return 1
+  fi
+  echo '✓ SHA-256 校验通过，语法校验通过。'
   local ts backup_dir installer_path f
   ts="$(date +%Y%m%d-%H%M%S)"
   backup_dir="$(_yomu_ota_dir)/ota-backup/$ts"; mkdir -p "$backup_dir"
@@ -3607,6 +3699,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
  16 待机        17 待机设置    18 全面升级
  19 检查更新    20 版本报告
  21 OTA更新     22 OTA检查     23 OTA设置
+ 24 刚需菜单    25 刚需体检
 菜单
   local choice; printf '请选择：'; read -r choice
   case "$choice" in
@@ -3617,6 +3710,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
     16) 待机 ;; 17) 待机设置 ;; 18) 全面升级 ;;
     19) 检查更新 ;; 20) 版本报告 ;;
     21) OTA更新 ;; 22) OTA检查 ;; 23) OTA设置 ;;
+    24) 刚需菜单 ;; 25) 刚需体检 ;;
     q|Q|'') return 0 ;; *) echo '⚠ 没有这个编号。'; return 1 ;;
   esac
 }
@@ -3627,6 +3721,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   自托管服务(Nginx/Caddy/Gitea/Jellyfin/Tor/IPFS/Samba/FTP)/安卓开发工具链/
   QEMU无头引擎/自动化(cronie/runit)/硬件API入口/XFCE桌面/Debian+Alpine/
   TUR社区层(PPSSPP/ScummVM/RetroArch/Zink/code-server，失败隔离)/AI酒馆SillyTavern(只听本机8000)
+【v8.2 刚需层】刚需体检/存储授权/后台保活/完整备份恢复/SSH体检/密钥登录/文件互传/孤儿包清理/空间监控/故障自救/安全体检（手动授权诚实引导）
 【v8 OTA层】OTA更新/OTA检查/OTA设置(HTTPS+SHA-256校验/禁降级/升级前备份/每日自动检查只提示)
 【v7 最新前沿层】预检全量升级/真失败隔离/全面升级/检查更新/版本报告（能升级全升最新）
 【v6 待机层】星云待机(场景轮换/空闲自动/防烧屏严格模式默认开/黑屏呼吸/低电量守护)
@@ -3713,9 +3808,597 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   fi
 }
 
+# ===== v8.2 刚需体检版：社区刚需共识补齐（存储/保活/备份/SSH/互传/包管理/自救/安全）=====
+# 规矩：能自动检测的如实检测；需手动授权的一律中文逐步引导，绝不假装已授权。
+_yomu_perm() { stat -c %a "$1" 2>/dev/null || printf '?'; }
+_yomu_chk_ok=0; _yomu_chk_warn=0; _yomu_chk_bad=0
+_yomu_line() {
+  # $1=✓/⚠/✗ $2=项目与结论 $3=修复命令（可空）
+  case "$1" in
+    ✓) _yomu_chk_ok=$((_yomu_chk_ok + 1)) ;;
+    ⚠) _yomu_chk_warn=$((_yomu_chk_warn + 1)) ;;
+    ✗) _yomu_chk_bad=$((_yomu_chk_bad + 1)) ;;
+  esac
+  if [ -n "${3:-}" ]; then printf '  %s %s\n      ↳ 修复：%s\n' "$1" "$2" "$3"
+  else printf '  %s %s\n' "$1" "$2"; fi
+}
+_yomu_storage_ok() { [ -d "$HOME/storage/downloads" ] && [ -w "$HOME/storage/downloads" ]; }
+_yomu_latest_backup() {
+  local d
+  for d in "$HOME/storage/downloads" "$HOME/yomu-backups" "$HOME"; do
+    [ -d "$d" ] || continue
+    ls -dt "$d"/yomu-完整备份-*(N) "$d"/yomu-full-backup-*(N) 2>/dev/null | head -n 1
+  done | head -n 1
+}
+_yomu_addon_state() {
+  # $1=包名 $2=中文名。pm 可用才报存在性；不可用诚实标无法自动检测。
+  if _yomu_has pm; then
+    if pm list packages "$1" 2>/dev/null | grep -q "^package:$1\$"; then
+      _yomu_line ✓ "附加应用 $2（$1）已安装"
+    else
+      _yomu_line ⚠ "附加应用 $2（$1）未检测到" "从 F-Droid 同来源安装 $2 并打开一次（同签名才可共存）"
+    fi
+  else
+    _yomu_line ⚠ "附加应用 $2：本机无法自动检测（无 pm 通道），请自行确认已同来源安装并打开过一次"
+  fi
+}
+
+刚需体检() {
+  _yomu_chk_ok=0; _yomu_chk_warn=0; _yomu_chk_bad=0
+  echo '🪐🎀 Yōmu 刚需体检 v8.2（社区刚需共识逐项核对，✓正常 ⚠需留意 ✗需修复）'
+  echo '— 存储权限 —'
+  if _yomu_storage_ok; then
+    _yomu_line ✓ "存储权限已通：~/storage/downloads 可写（链接指向 $(readlink "$HOME/storage/downloads" 2>/dev/null || echo '未知')）"
+  elif [ -L "$HOME/storage" ]; then
+    _yomu_line ✗ '~/storage 链接存在但 downloads 不可用（权限可能被系统收回）' '存储授权'
+  else
+    _yomu_line ✗ '未做存储授权，~/storage 不存在，备份/互传无处落盘' '存储授权'
+  fi
+  echo '— 后台保活 —'
+  if _yomu_has termux-wake-lock; then
+    _yomu_line ✓ '唤醒锁命令可用（termux-wake-lock / termux-wake-unlock）'
+  else
+    _yomu_line ✗ '缺 termux-wake-lock（termux-tools 未装）' 'pkg install -y termux-tools'
+  fi
+  _yomu_line ⚠ '电池优化白名单：安卓不开放给 Termux 自动检测，无法替你确认' '后台保活（逐步引导：电池设为不受限制）'
+  _yomu_line ⚠ 'phantom process killer（子进程限制）：无法自动检测，SSH/tmux 莫名被杀多半是它' '后台保活（内含中文说明与 ADB 原文，不自动执行）'
+  echo '— 完整备份 —'
+  local bk; bk="$(_yomu_latest_backup)"
+  if [ -n "$bk" ]; then
+    _yomu_line ✓ "最近完整备份：$bk（$(du -sh "$bk" 2>/dev/null | cut -f1)，$(stat -c %y "$bk" 2>/dev/null | cut -c1-16)）"
+  else
+    _yomu_line ⚠ '还没有完整备份（PREFIX+HOME），换机/误删无后悔药' '完整备份'
+  fi
+  echo '— SSH —'
+  if _yomu_has sshd; then
+    if pgrep -x sshd >/dev/null 2>&1; then
+      _yomu_line ✓ 'sshd 运行中（端口 8022）'
+    else
+      _yomu_line ⚠ 'sshd 未运行（需要时再开，不必常驻）' 'SSH启动'
+    fi
+  else
+    _yomu_line ✗ 'openssh 未安装' 'pkg install -y openssh'
+  fi
+  if [ -f "$HOME/.ssh/authorized_keys" ]; then
+    local akp; akp="$(_yomu_perm "$HOME/.ssh/authorized_keys")"
+    if [ "$akp" = 600 ]; then
+      _yomu_line ✓ 'authorized_keys 存在且权限 600（密钥登录就绪）'
+    else
+      _yomu_line ✗ "authorized_keys 权限是 $akp，应为 600（权限太开 sshd 会拒绝密钥）" 'SSH体检（自动修复权限）'
+    fi
+  else
+    _yomu_line ⚠ 'authorized_keys 不存在，尚不能密钥登录' '密钥登录设置'
+  fi
+  echo '— 剪贴板 / 通知 / 会话 —'
+  if _yomu_has termux-clipboard-get; then
+    _yomu_line ✓ '剪贴板命令可用（剪贴板 / termux-clipboard-set，需 Termux:API 附加应用）'
+  else
+    _yomu_line ✗ '缺 termux-clipboard-get' 'pkg install -y termux-api，并同来源安装 Termux:API 应用'
+  fi
+  if _yomu_has termux-notification; then
+    _yomu_line ✓ '通知命令可用（通知 内容）'
+  else
+    _yomu_line ✗ '缺 termux-notification' 'pkg install -y termux-api，并同来源安装 Termux:API 应用'
+  fi
+  if _yomu_has tmux; then
+    local sess; sess="$(tmux ls 2>/dev/null | wc -l | tr -d ' ')"
+    _yomu_line ✓ "tmux 可用，当前会话 $sess 个（星云会话 一键三窗口，断线不丢现场）"
+  else
+    _yomu_line ✗ 'tmux 未安装，会话保持缺位' 'pkg install -y tmux'
+  fi
+  echo '— 空间 —'
+  local avail_kb avail_gb
+  avail_kb="$(df -k "$HOME" 2>/dev/null | tail -n 1 | awk '{print $4}')"
+  avail_gb=$(( ${avail_kb:-0} / 1024 / 1024 ))
+  if [ "$avail_gb" -ge 5 ]; then
+    _yomu_line ✓ "剩余空间约 ${avail_gb}GB"
+  elif [ "$avail_gb" -ge 2 ]; then
+    _yomu_line ⚠ "剩余空间约 ${avail_gb}GB，偏紧" '空间监控（大目录排行+清理建议）'
+  else
+    _yomu_line ✗ "剩余空间仅约 ${avail_gb}GB，安装/备份都会失败" '空间监控，然后 清理缓存 / 孤儿包清理'
+  fi
+  echo '— 软件源 / OTA —'
+  local src_line
+  src_line="$(grep -E '^deb ' "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null | head -n 1)"
+  if [ -n "$src_line" ]; then
+    _yomu_line ✓ "当前软件源：$src_line"
+  else
+    _yomu_line ✗ 'sources.list 无有效 deb 行' '网络诊断（重跑安装器会自动选最快大陆镜像）'
+  fi
+  local cur_ver; cur_ver="$(_yomu_current_version 2>/dev/null || echo '?')"
+  if _yomu_has curl && curl -fsSI --connect-timeout 4 --max-time 8 "$(_yomu_ota_get manifest_url 'https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/ota-manifest.json')" >/dev/null 2>&1; then
+    _yomu_line ✓ "OTA 源可达，当前星云终端 v$cur_ver（OTA检查 看新版）"
+  else
+    _yomu_line ⚠ "OTA 源暂时不可达（大陆网络时通时断），当前 v$cur_ver，不影响使用" '稍后 OTA检查；或 OTA设置 改自填源'
+  fi
+  echo '— Termux:API 权限逐项（命令存在性；安卓授权状态无法自动检测，需手动授予）—'
+  local pair cmd label
+  for pair in 'termux-battery-status|电池' 'termux-location|位置' 'termux-camera-info|相机' \
+              'termux-microphone-record|麦克风' 'termux-sms-list|短信' 'termux-notification|通知'; do
+    cmd="${pair%%|*}"; label="${pair#*|}"
+    if _yomu_has "$cmd"; then
+      _yomu_line ⚠ "$label：命令 $cmd 在，安卓权限需在 设置→应用→Termux:API→权限 里手动确认已授予（无法自动检测，不假装已授权）"
+    else
+      _yomu_line ✗ "$label：缺命令 $cmd" 'pkg install -y termux-api，并同来源安装 Termux:API 应用后授予权限'
+    fi
+  done
+  echo '— Boot / Widget / 附加应用 —'
+  if [ -d "$HOME/.termux/boot" ] && ls "$HOME/.termux/boot"/*.sh(N) >/dev/null 2>&1; then
+    _yomu_line ✓ 'Boot 自启脚本已就位（~/.termux/boot/*.sh）'
+  else
+    _yomu_line ⚠ 'Boot 自启未启用（默认关是对的，需要再开）' '开机自启说明'
+  fi
+  local sc_count=0
+  [ -d "$HOME/.shortcuts" ] && sc_count="$(ls "$HOME/.shortcuts"/*.sh(N) 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "$sc_count" -gt 0 ]; then
+    _yomu_line ✓ "Widget 快捷方式 $sc_count 个（~/.shortcuts，桌面小部件里添加 Termux:Widget 即可用）"
+  else
+    _yomu_line ✗ 'Widget 快捷方式缺失' '重跑安装器或 OTA更新 后自动补齐'
+  fi
+  _yomu_addon_state com.termux.api 'Termux:API'
+  _yomu_addon_state com.termux.boot 'Termux:Boot'
+  _yomu_addon_state com.termux.widget 'Termux:Widget'
+  _yomu_addon_state com.termux.x11 'Termux:X11'
+  echo "🎀 体检汇总：✓ $_yomu_chk_ok 项 · ⚠ $_yomu_chk_warn 项 · ✗ $_yomu_chk_bad 项"
+  echo '   ⚠ 里多为安卓不开放自动检测的手动授权项，按每项 ↳ 修复命令逐步做即可；做完重跑「刚需体检」复查。'
+}
+
+存储授权() {
+  echo '🪐🎀 存储授权（termux-setup-storage，社区刚需第一步）'
+  if _yomu_storage_ok; then
+    echo "✓ 已授权：~/storage/downloads 可写（指向 $(readlink "$HOME/storage/downloads" 2>/dev/null || echo '未知')）"
+    echo '  下载目录快捷：cd ~/storage/downloads；相册：~/storage/dcim；共享根：~/storage/shared'
+    return 0
+  fi
+  command cat <<'引导'
+逐步引导：
+ 1 下面会运行 termux-setup-storage，安卓会弹出权限申请，点「允许」。
+ 2 若没弹窗或点了拒绝：设置 → 应用 → Termux → 权限 → 文件和媒体（存储）→ 允许。
+ 3 授权后 Termux 会在 ~/storage 下建链接：downloads/dcim/pictures/music/shared 等。
+ 4 验证标准：~/storage/downloads 能写入文件（本命令会自动验证）。
+注意：这是安卓运行时权限，脚本不能替你点允许；不授权则备份/互传只能存 Termux 私有目录。
+引导
+  if ! _yomu_has termux-setup-storage; then
+    echo '✗ 缺 termux-setup-storage：pkg install -y termux-tools 后重跑「存储授权」。'
+    return 1
+  fi
+  local ans; printf '现在运行 termux-setup-storage？输入 y 继续，其它取消：'; read -r ans
+  case "$ans" in y|Y|是) ;; *) echo '🎀 已取消，准备好后重跑「存储授权」。'; return 130 ;; esac
+  termux-setup-storage
+  sleep 1
+  if _yomu_storage_ok; then
+    echo '✓ 存储授权成功，~/storage/downloads 可写。完整备份/文件互传现在有落盘处了。'
+  else
+    echo '⚠ 仍未通：多半是权限弹窗被拒。按上面第 2 步在系统设置里手动允许，再重跑「存储授权」验证。'
+    return 1
+  fi
+}
+
+唤醒锁开启() {
+  if _yomu_has termux-wake-lock; then
+    termux-wake-lock && echo '✓ 唤醒锁已开：CPU 不休眠，后台 SSH/tmux/下载更稳。注意耗电，用完「唤醒锁关闭」。'
+  else
+    echo '✗ 缺 termux-wake-lock：pkg install -y termux-tools'; return 1
+  fi
+}
+唤醒锁关闭() {
+  if _yomu_has termux-wake-unlock; then
+    termux-wake-unlock && echo '✓ 唤醒锁已关，恢复正常省电。'
+  else
+    echo '✗ 缺 termux-wake-unlock：pkg install -y termux-tools'; return 1
+  fi
+}
+后台保活() {
+  case "${1:-引导}" in
+    开|on) 唤醒锁开启; return $? ;;
+    关|off) 唤醒锁关闭; return $? ;;
+  esac
+  command cat <<'引导'
+🪐🎀 后台保活（社区刚需：防安卓杀后台，三件套缺一不可）
+【一】唤醒锁（脚本能做的）
+  后台保活 开 / 唤醒锁开启 —— 跑长任务、SSH、下载时开；用完 后台保活 关 省电。
+  待机/酒馆已自动开锁并在退出时释放，日常不必手动。
+【二】电池优化白名单（必须手动，脚本无法代设、也无法自动检测）
+  1 打开安卓 设置 → 应用 → Termux → 电池（或耗电管理）
+  2 选「不受限制」（不同品牌叫法：无限制/允许后台运行/不优化）
+  3 同样给 Termux:API、Termux:Boot、Termux:Widget 各设一次（装了哪个设哪个）
+  4 最近任务界面长按 Termux 卡片 → 锁定/固定，防止一键清理误杀
+【三】phantom process killer（子进程限制，Android 12+）
+  成因：安卓限制单个应用的子进程数量（约 32 个）与 CPU 占用，超限就用
+  signal 9 杀掉子进程——表现为 SSH 断连、tmux 会话消失、编译中途被杀，
+  报错常带 Process completed (signal 9)。包越多、后台服务越多越容易触发。
+  缓解（任选其一，都需你手动，脚本绝不自动执行）：
+  A 开发者选项：设置 → 开发者选项 → 关闭「子进程限制/Disable child process
+    restrictions」（Android 14+ 部分机型有此开关；没有就用 B）
+  B 电脑 ADB（原文照抄，手机开 USB 调试连电脑后执行）：
+    adb shell settings put global settings_enable_monitor_phantom_procs false
+    adb shell device_config put activity_manager max_phantom_processes 2147483647
+    （诚实标注：需要电脑或 Shizuku 类工具；重启后第二条可能失效，需重跑）
+  C 日常习惯：少开常驻服务、长任务放 tmux（星云会话）、跑重活时开唤醒锁。
+引导
+}
+
+完整备份() {
+  echo '🪐🎀 完整备份：PREFIX（全部软件包与配置）+ HOME（你的文件）分开备份'
+  echo '   与「配置备份/恢复旧配置」区别：那个只备份几个配置文件；完整备份是整机级，换机/重装可全量恢复。'
+  local dest_base
+  if _yomu_storage_ok; then dest_base="$HOME/storage/downloads"
+  else
+    dest_base="$HOME/yomu-backups"
+    echo '⚠ 存储未授权，备份只能存 Termux 私有目录（卸载 Termux 会一起没）。建议先「存储授权」。'
+  fi
+  local dest="${1:-$dest_base/yomu-完整备份-$(date +%Y%m%d-%H%M%S)}"
+  echo '✦ 估算大小中（包多时需等一会儿）……'
+  local prefix_size home_size avail_kb
+  prefix_size="$(du -sh "${PREFIX:-/data/data/com.termux/files/usr}" 2>/dev/null | cut -f1)"
+  home_size="$(du -sh "$HOME" 2>/dev/null | cut -f1)"
+  avail_kb="$(df -k "$dest_base" 2>/dev/null | tail -n 1 | awk '{print $4}')"
+  echo "  PREFIX 约 $prefix_size · HOME 约 $home_size · 目标剩余约 $(( ${avail_kb:-0} / 1024 / 1024 ))GB"
+  echo '  压缩后通常明显小于原大小，但空间紧时请先「空间监控」清理；备份中途空间耗尽会失败隔离、不损坏现有数据。'
+  local ans; printf '备份到 %s？输入 y 继续，其它取消：' "$dest"; read -r ans
+  case "$ans" in y|Y|是) ;; *) echo '🎀 已取消完整备份。'; return 130 ;; esac
+  mkdir -p "$dest" || { echo '✗ 无法创建备份目录。'; return 1; }
+  local rc=0
+  echo '✦ [1/2] 备份 PREFIX（termux-backup）……'
+  if _yomu_has termux-backup; then
+    termux-backup "$dest/prefix-backup.tar.gz" || rc=1
+  else
+    echo '⚠ 缺 termux-backup，改用 tar 直备 PREFIX（排除缓存）：'
+    tar -czf "$dest/prefix-backup.tar.gz" --exclude='var/cache' \
+      -C "$(dirname "${PREFIX:-/data/data/com.termux/files/usr}")" \
+      "$(basename "${PREFIX:-/data/data/com.termux/files/usr}")" || rc=1
+  fi
+  echo '✦ [2/2] 备份 HOME（tar，排除缓存与备份自身）……'
+  tar -czf "$dest/home-backup.tar.gz" --exclude='.cache' --exclude='yomu-backups' \
+    -C "$(dirname "$HOME")" "$(basename "$HOME")" || rc=1
+  printf 'Yōmu 完整备份\n时间：%s\n版本：%s\nPREFIX文件：prefix-backup.tar.gz\nHOME文件：home-backup.tar.gz\n恢复：完整恢复 %s\n' \
+    "$(date '+%F %T')" "$(_yomu_current_version 2>/dev/null || echo '?')" "$dest" > "$dest/备份说明.txt"
+  if [ "$rc" -eq 0 ]; then
+    echo "✓ 完整备份完成：$dest（共 $(du -sh "$dest" 2>/dev/null | cut -f1)）"
+    echo '  建议再拷一份到电脑/移动硬盘，手机丢了备份才不跟着丢。'
+  else
+    echo "⚠ 备份有失败项（见上），已生成部分保留在 $dest；清空间后重跑「完整备份」。"
+    return 1
+  fi
+}
+完整恢复() {
+  local src="${1:-$(_yomu_latest_backup)}"
+  echo '🪐🎀 完整恢复（整机级，覆盖现有 PREFIX/HOME，务必看清风险）'
+  if [ -z "$src" ] || [ ! -d "$src" ]; then
+    echo '✗ 没找到备份目录。用法：完整恢复 <备份目录>（先「完整备份」才有得恢复）'
+    return 1
+  fi
+  echo "  备份目录：$src"
+  ls -lh "$src" 2>/dev/null
+  command cat <<'风险'
+⚠ 风险说明（中文版，不吓唬、不淡化）：
+ 1 恢复会覆盖当前全部软件包与 HOME 文件，备份之后新增/修改的内容会丢失。
+ 2 恢复中途断电/杀进程可能让 Termux 处于半恢复状态；请插电、开唤醒锁再做。
+ 3 恢复后需完全退出 Termux 重开；个别包可能需「补回组件」修复。
+ 4 只恢复配置、不动软件包：用「恢复旧配置」那条轻量路径，别用完整恢复。
+风险
+  local ans
+  printf '确认恢复？输入「确认恢复」继续，其它任意输入取消：'; read -r ans
+  [ "$ans" = '确认恢复' ] || { echo '🎀 已取消完整恢复，现有数据原封不动。'; return 130; }
+  printf '二次确认：真的覆盖当前 PREFIX+HOME？再输入一次「确认恢复」：'; read -r ans
+  [ "$ans" = '确认恢复' ] || { echo '🎀 已取消完整恢复，现有数据原封不动。'; return 130; }
+  _yomu_has termux-wake-lock && termux-wake-lock
+  local rc=0
+  if [ -f "$src/prefix-backup.tar.gz" ]; then
+    echo '✦ [1/2] 恢复 PREFIX……'
+    if _yomu_has termux-restore; then
+      termux-restore "$src/prefix-backup.tar.gz" || rc=1
+    else
+      tar -xzf "$src/prefix-backup.tar.gz" -C "$(dirname "${PREFIX:-/data/data/com.termux/files/usr}")" || rc=1
+    fi
+  fi
+  if [ -f "$src/home-backup.tar.gz" ]; then
+    echo '✦ [2/2] 恢复 HOME……'
+    tar -xzf "$src/home-backup.tar.gz" -C "$(dirname "$HOME")" || rc=1
+  fi
+  _yomu_has termux-wake-unlock && termux-wake-unlock
+  if [ "$rc" -eq 0 ]; then
+    echo '✓ 完整恢复完成。请完全退出 Termux 再重开，然后跑「刚需体检」复查。'
+  else
+    echo '⚠ 恢复有失败项（见上）。先别慌：重开 Termux 跑「刚需体检」，缺的包用「补回组件」。'
+    return 1
+  fi
+}
+
+_yomu_lan_ip() {
+  ip -4 -brief address 2>/dev/null | awk '$1!="lo"{print $3}' | cut -d/ -f1 | head -n 1
+}
+SSH体检() {
+  echo '🪐🎀 SSH 体检（服务端 8022 + 密钥登录）'
+  _yomu_chk_ok=0; _yomu_chk_warn=0; _yomu_chk_bad=0
+  if _yomu_has sshd; then
+    _yomu_line ✓ 'openssh 已安装'
+    if pgrep -x sshd >/dev/null 2>&1; then
+      _yomu_line ✓ 'sshd 运行中'
+      if _yomu_has ss && ss -tln 2>/dev/null | grep -q ':8022'; then
+        _yomu_line ✓ '端口 8022 正在监听'
+      elif _yomu_has netstat && netstat -tln 2>/dev/null | grep -q ':8022'; then
+        _yomu_line ✓ '端口 8022 正在监听'
+      else
+        _yomu_line ⚠ 'sshd 在跑但没查到 8022 监听（工具受限或端口被改），以实际连接为准'
+      fi
+    else
+      _yomu_line ⚠ 'sshd 未运行' 'SSH启动'
+    fi
+  else
+    _yomu_line ✗ 'openssh 未安装' 'pkg install -y openssh'
+  fi
+  if [ -d "$HOME/.ssh" ]; then
+    local dp; dp="$(_yomu_perm "$HOME/.ssh")"
+    if [ "$dp" = 700 ]; then _yomu_line ✓ '~/.ssh 权限 700'
+    else chmod 700 "$HOME/.ssh" && _yomu_line ✓ "~/.ssh 权限已修复：$dp → 700"; fi
+  else
+    _yomu_line ⚠ '~/.ssh 不存在' '密钥登录设置'
+  fi
+  if [ -f "$HOME/.ssh/authorized_keys" ]; then
+    local akp keys; akp="$(_yomu_perm "$HOME/.ssh/authorized_keys")"
+    keys="$(grep -cE '^(ssh-|ecdsa-|sk-)' "$HOME/.ssh/authorized_keys" 2>/dev/null || echo 0)"
+    if [ "$akp" = 600 ]; then _yomu_line ✓ "authorized_keys 权限 600，含 $keys 把公钥"
+    else chmod 600 "$HOME/.ssh/authorized_keys" && _yomu_line ✓ "authorized_keys 权限已修复：$akp → 600（含 $keys 把公钥）"; fi
+  else
+    _yomu_line ⚠ 'authorized_keys 不存在，密钥登录未就绪' '密钥登录设置'
+  fi
+  local ip; ip="$(_yomu_lan_ip)"
+  echo "  连接模板（电脑与手机同一 WiFi）：ssh -p 8022 $(whoami)@${ip:-手机局域网IP}"
+  echo '  防断线心跳（写在电脑的 ~/.ssh/config）：'
+  echo '    Host yomu-phone'
+  echo "      HostName ${ip:-手机局域网IP}"
+  echo '      Port 8022'
+  printf '      User %s\n' "$(whoami)"
+  echo '      ServerAliveInterval 30'
+  echo '      ServerAliveCountMax 3'
+  echo "🎀 SSH 体检汇总：✓ $_yomu_chk_ok · ⚠ $_yomu_chk_warn · ✗ $_yomu_chk_bad（切勿把 8022 端口映射到公网）"
+}
+密钥登录设置() {
+  echo '🪐🎀 密钥登录设置（ed25519，不预置任何密钥，私钥只在你手里）'
+  mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+  if [ ! -f "$HOME/.ssh/id_ed25519" ]; then
+    local ans; printf '本机还没有 ed25519 密钥，现在生成？输入 y 生成，其它跳过：'; read -r ans
+    case "$ans" in
+      y|Y|是)
+        if _yomu_has ssh-keygen; then
+          ssh-keygen -t ed25519 -f "$HOME/.ssh/id_ed25519" -C "yomu-termux" && chmod 600 "$HOME/.ssh/id_ed25519"
+        else
+          echo '✗ 缺 ssh-keygen：pkg install -y openssh'; return 1
+        fi ;;
+      *) echo '🎀 跳过生成。' ;;
+    esac
+  else
+    echo '✓ 本机 ed25519 密钥已存在（不覆盖）。'
+    chmod 600 "$HOME/.ssh/id_ed25519" 2>/dev/null
+  fi
+  command cat <<'引导'
+让电脑能密钥登录手机（推荐方向）：
+ 1 电脑上生成：ssh-keygen -t ed25519（一路回车，口令自定）
+ 2 把电脑公钥（~/.ssh/id_ed25519.pub 一整行）追加进手机 ~/.ssh/authorized_keys
+   电脑上可一条命令完成（先 SSH启动 并知道手机 IP）：
+   ssh-copy-id -p 8022 用户名@手机IP
+   没有 ssh-copy-id 就手动粘贴：一行一把公钥。
+ 3 修复权限：chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys（或跑 SSH体检 自动修）
+ 4 验证：电脑 ssh -p 8022 用户名@手机IP 应免密码进入。
+ 5 确认密钥能进后，可在 $PREFIX/etc/ssh/sshd_config 设 PasswordAuthentication no
+   关密码登录（改前先备份；改错会把自己锁在外面，务必先验证密钥）。
+让手机能密钥登录电脑：把手机 ~/.ssh/id_ed25519.pub 内容追加到电脑的
+~/.ssh/authorized_keys 即可。私钥（无 .pub 后缀）绝不外传、绝不进备份日志。
+引导
+  local ip; ip="$(_yomu_lan_ip)"
+  echo "  本机连接模板：ssh -p 8022 $(whoami)@${ip:-手机局域网IP}"
+}
+
+分享文件() {
+  # termux-share：把文件发给安卓其它应用（微信/文件管理器等）
+  if [ -z "${1:-}" ]; then
+    echo '用法：分享文件 <文件> —— 调起安卓分享面板发给其它应用（termux-share）'
+    echo '      打开文件 <文件> —— 用安卓默认应用打开（termux-open，如 PDF/图片/视频）'
+    return 1
+  fi
+  if _yomu_has termux-share; then termux-share "$1"
+  else echo '✗ 缺 termux-share：pkg install -y termux-tools'; return 1; fi
+}
+打开文件() {
+  if [ -z "${1:-}" ]; then echo '用法：打开文件 <文件>（termux-open，用安卓默认应用打开）'; return 1; fi
+  if _yomu_has termux-open; then termux-open "$1"
+  else echo '✗ 缺 termux-open：pkg install -y termux-tools'; return 1; fi
+}
+接收文件() {
+  local ip; ip="$(_yomu_lan_ip)"
+  command cat <<引导
+🪐🎀 文件互传全家桶（手机 ↔ 电脑，同一 WiFi）
+【下载目录快捷】cd ~/storage/downloads（先「存储授权」）；安卓下载的东西都在这。
+【发给安卓应用】分享文件 <文件>（termux-share 分享面板）
+【用安卓应用打开】打开文件 <文件>（termux-open）
+【电脑 → 手机 scp】先「SSH启动」，电脑上执行：
+  scp -P 8022 文件名 $(whoami)@${ip:-手机局域网IP}:~/storage/downloads/
+【手机 → 电脑 scp】手机上执行：
+  scp -P 22 文件名 电脑用户名@电脑局域网IP:~/Downloads/
+【增量同步 rsync】（只传变化部分，大文件/目录首选）：
+  rsync -avz -e 'ssh -p 8022' 本地目录/ $(whoami)@${ip:-手机局域网IP}:~/storage/downloads/目录/
+【局域网网页分享】文件分享 [目录] —— 浏览器只读浏览下载（同 WiFi 可见，勿分享敏感目录）
+【长期同步】同步文件（rclone）/ Syncthing 类应用；只在局域网用，切勿映射公网。
+引导
+}
+
+孤儿包清理() {
+  echo '🪐🎀 孤儿包清理（apt autoremove：删掉没人依赖的残留包）'
+  if ! _yomu_has apt-get; then echo '✗ 缺 apt-get，无法预览。'; return 1; fi
+  echo '✦ 预览将移除的孤儿包（不真删）……'
+  local preview
+  preview="$(apt-get -s autoremove 2>/dev/null | grep -E '^Remv ' || true)"
+  if [ -z "$preview" ]; then
+    echo '✓ 没有孤儿包，干干净净。'
+    return 0
+  fi
+  printf '%s\n' "$preview"
+  local ans; printf '确认移除以上孤儿包？输入 y 执行，其它取消：'; read -r ans
+  case "$ans" in y|Y|是) ;; *) echo '🎀 已取消，什么都没删。'; return 130 ;; esac
+  if apt-get autoremove -y; then
+    echo '✓ 孤儿包已清理。再跑「清理缓存」可回收下载缓存。'
+  else
+    echo '⚠ autoremove 未完全成功（见上报错）；可先「全面升级」到同一代再重试。'
+    return 1
+  fi
+}
+空间监控() {
+  echo '🪐🎀 空间监控（大目录排行 + 清理建议，只看不删）'
+  df -h "$HOME" 2>/dev/null
+  echo '— HOME 一级大目录排行（包多/文件多时需等一会儿）—'
+  du -sh "$HOME"/*(N) "$HOME"/.cache "$HOME"/.local "$HOME"/.config 2>/dev/null | sort -rh | head -n 15
+  echo '— 常见大户 —'
+  local d
+  for d in "$HOME/.cache" "${PREFIX:-/data/data/com.termux/files/usr}/var/cache/apt" \
+           "$HOME/.local/share/proot-distro" "$HOME/yomu-backups" \
+           "$HOME/.config/yomu-termux/ota-backup" "$HOME"/.yomu-termux-backup-*(N); do
+    [ -e "$d" ] && printf '  %s\t%s\n' "$(du -sh "$d" 2>/dev/null | cut -f1)" "$d"
+  done
+  command cat <<'建议'
+— 清理建议（按收益排序，都需你确认，绝不自动删）—
+ 1 清理缓存            —— apt 下载缓存，零风险
+ 2 孤儿包清理          —— 预览确认后删残留包
+ 3 旧完整备份/OTA备份  —— 只留最近 1-2 份（安装器已自动轮转配置备份与日志）
+ 4 proot 发行版        —— 不用的发行版 proot-distro remove <名>（GB 级）
+ 5 本地AI模型          —— 查看模型 后删不用的 GGUF（百 MB-GB 级）
+ 6 ~/storage/downloads —— 旧安装包/压缩包手动清（安卓文件管理器也可）
+建议
+}
+
+故障自救() {
+  case "${1:-说明}" in
+    日志|日志导出|导出日志) 日志导出; return $? ;;
+  esac
+  command cat <<'说明'
+🪐🎀 故障自救（从轻到重，一步步来，别一上来就重置）
+【1 安全模式（Failsafe）】.zshrc 写坏/一开就崩时：
+  长按 Termux 图标 → Failsafe（或应用内长按新建会话按钮 → failsafe），
+  进的是极简 bash，不加载你的配置。在里面可改名坏配置：
+    mv ~/.zshrc ~/.zshrc.bak
+  然后正常重开 Termux，再跑安装器原地修复（配置会先备份）。
+【2 配置回滚】bash ~/.config/yomu-termux/恢复旧配置.sh
+  恢复安装前配置并切回 Bash，不卸载已装包。
+【3 包坏了】补回组件（读失败清单逐个重试，自动换源）；
+  单包：pkg install -y --reinstall <包名>；先「全面升级」到同一代再修。
+【4 网络坏了】网络诊断（源/DNS/镜像延迟一屏看清）。
+【5 日志导出】故障自救 日志 —— 把版本/失败清单/源配置/最近日志打包到
+  downloads（脱敏：不含密钥/token/私钥），发给人看或留档排查。
+【6 最后手段 termux-reset】⚠ 中文警告：它会清空 Termux 全部数据
+  （软件包、HOME、配置全没，等于重装）。只有在安全模式都进不去、
+  且已做「完整备份」并拷出手机时才考虑。本命令绝不自动执行它；
+  真要重置，手动输入 termux-reset 并看清英文确认再决定。
+说明
+}
+日志导出() {
+  local dest_base
+  if _yomu_storage_ok; then dest_base="$HOME/storage/downloads"; else dest_base="$HOME"; fi
+  local stage out
+  stage="$(mktemp -d)" || return 1
+  out="$dest_base/yomu-故障日志-$(date +%Y%m%d-%H%M%S).tar.gz"
+  {
+    echo "导出时间：$(date '+%F %T')"
+    echo "星云终端版本：$(_yomu_current_version 2>/dev/null || echo '?')"
+    echo "设备：$(getprop ro.product.model 2>/dev/null || echo '未知') / Android $(getprop ro.build.version.release 2>/dev/null || echo '?')"
+    echo '— 空间 —'; df -h "$HOME" 2>/dev/null
+    echo '— 软件包数量 —'; dpkg -l 2>/dev/null | grep -c '^ii' || echo '未知'
+    echo '— 当前源 —'; command cat "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null
+  } > "$stage/概况.txt"
+  local f
+  for f in "$HOME/.config/yomu-termux/安装失败清单.txt" "$HOME/.config/yomu-termux/version.txt" \
+           "$HOME/.config/yomu-termux/boot.log" "$HOME/.config/yomu-termux/ollama.log"; do
+    [ -f "$f" ] && tail -n 200 "$f" > "$stage/$(basename "$f")" 2>/dev/null
+  done
+  # 脱敏红线：只打包上面白名单，绝不含 ~/.ssh、token、ota.conf 原文与私钥。
+  if tar -czf "$out" -C "$stage" . 2>/dev/null; then
+    rm -rf "$stage"
+    echo "✓ 故障日志已导出：$out（脱敏白名单打包，不含密钥/token/私钥）"
+  else
+    rm -rf "$stage"
+    echo '✗ 日志打包失败（空间不足？先「空间监控」）。'
+    return 1
+  fi
+}
+
+安全体检() {
+  echo '🪐🎀 安全体检（权限最小化，只修 SSH 权限，其余给建议）'
+  _yomu_chk_ok=0; _yomu_chk_warn=0; _yomu_chk_bad=0
+  if [ -d "$HOME/.ssh" ]; then
+    local dp; dp="$(_yomu_perm "$HOME/.ssh")"
+    if [ "$dp" = 700 ]; then _yomu_line ✓ '~/.ssh 权限 700'
+    else chmod 700 "$HOME/.ssh" && _yomu_line ✓ "~/.ssh 权限已修复：$dp → 700"; fi
+    local kf kp
+    for kf in "$HOME"/.ssh/id_*(N) "$HOME"/.ssh/authorized_keys; do
+      [ -f "$kf" ] || continue
+      case "$kf" in *.pub) continue ;; esac
+      kp="$(_yomu_perm "$kf")"
+      if [ "$kp" = 600 ]; then _yomu_line ✓ "$(basename "$kf") 权限 600"
+      else chmod 600 "$kf" && _yomu_line ✓ "$(basename "$kf") 权限已修复：$kp → 600"; fi
+    done
+  else
+    _yomu_line ⚠ '~/.ssh 不存在（没用 SSH 则无妨）' '密钥登录设置'
+  fi
+  local cfgp; cfgp="$(_yomu_perm "$HOME/.config/yomu-termux")"
+  if [ "$cfgp" = 700 ]; then
+    _yomu_line ✓ '~/.config/yomu-termux 权限 700'
+  elif [ "$cfgp" = '?' ]; then
+    _yomu_line ⚠ '~/.config/yomu-termux 不存在' '重跑安装器或 OTA更新'
+  else
+    chmod 700 "$HOME/.config/yomu-termux" 2>/dev/null \
+      && _yomu_line ✓ "~/.config/yomu-termux 权限已修复：$cfgp → 700"
+  fi
+  local ww
+  ww="$(find "$HOME" -maxdepth 2 -perm -o+w -type f 2>/dev/null | head -n 10)"
+  if [ -n "$ww" ]; then
+    _yomu_line ⚠ "发现其他用户可写文件（HOME 浅层抽查）：$(printf '%s' "$ww" | tr '\n' ' ')" '逐个确认后 chmod o-w <文件>'
+  else
+    _yomu_line ✓ 'HOME 浅层无其他用户可写文件'
+  fi
+  echo '  提醒：私钥/token 绝不进日志与分享；SSH 只走局域网+密钥；酒馆/AList 默认密码务必改强。'
+  echo "🎀 安全体检汇总：✓ $_yomu_chk_ok · ⚠ $_yomu_chk_warn · ✗ $_yomu_chk_bad"
+}
+
+刚需菜单() {
+  command cat <<'菜单'
+🪐🎀 Yōmu 刚需菜单 v8.2（社区刚需共识，编号进入，q 退出）
+ 1 刚需体检     2 存储授权     3 后台保活     4 完整备份
+ 5 完整恢复     6 SSH体检      7 密钥登录设置 8 接收文件
+ 9 孤儿包清理  10 空间监控    11 故障自救    12 安全体检
+13 网络诊断    14 清理缓存    15 全面升级    16 OTA检查
+菜单
+  local choice; printf '请选择：'; read -r choice
+  case "$choice" in
+    1) 刚需体检 ;; 2) 存储授权 ;; 3) 后台保活 ;; 4) 完整备份 ;;
+    5) 完整恢复 ;; 6) SSH体检 ;; 7) 密钥登录设置 ;; 8) 接收文件 ;;
+    9) 孤儿包清理 ;; 10) 空间监控 ;; 11) 故障自救 ;; 12) 安全体检 ;;
+    13) 网络诊断 ;; 14) 清理缓存 ;; 15) 全面升级 ;; 16) OTA检查 ;;
+    q|Q|'') return 0 ;; *) echo '⚠ 没有这个编号。'; return 1 ;;
+  esac
+}
+
 中文帮助() {
   command cat <<'帮助'
-🎀 Yōmu Termux 深渊仪式版 v8.1 · 中文命令（英文/拼音兜底在右侧）
+🎀 Yōmu Termux 刚需体检版 v8.2 · 中文命令（英文/拼音兜底在右侧）
   星云            yomu / xingyun        toilet 渐变横幅 + 中文系统卡
   仪式            ritual / yishi        横幅 + 系统卡 + 2 秒星雨（可中断）
   深渊            abyss / shenyuan      五神轮换+巨眼睁开+cmatrix 深渊，Ctrl+C 退出
@@ -3757,6 +4440,22 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   OTA更新         ota-update            升级星云终端本体（查新版/日志/确认/校验/备份/原地升级）
   OTA检查         ota-check             只查 OTA 新版不安装
   OTA设置         ota-settings          OTA 源/渠道/自动检查开关（默认 GitHub 公开分发仓）
+  刚需体检        yomu-checkup          社区刚需逐项体检（存储/保活/备份/SSH/空间/API/Boot/Widget）
+  刚需菜单        yomu-essentials       刚需命令总菜单
+  存储授权        storage-setup         termux-setup-storage 引导+验证 ~/storage
+  后台保活        keep-alive            唤醒锁开关+电池白名单+phantom 子进程限制中文引导
+  唤醒锁开启/关闭 wake-lock-on/off      手动开关唤醒锁
+  完整备份        full-backup           PREFIX+HOME 分开整机备份（空间预检）
+  完整恢复        full-restore          整机恢复（双重确认+风险说明）
+  SSH体检         ssh-checkup           sshd/8022/authorized_keys 权限修复+连接模板
+  密钥登录设置    ssh-key-setup         ed25519 生成引导+公钥部署+心跳配置
+  接收文件        file-transfer         scp/rsync/分享/打开/下载目录互传全家桶
+  分享文件 文件   share-file 文件       termux-share 发给安卓应用
+  打开文件 文件   open-file 文件        termux-open 用安卓应用打开
+  孤儿包清理      orphan-clean          apt autoremove 预览确认后清理
+  空间监控        space-monitor         大目录排行+清理建议（只看不删）
+  故障自救        rescue-cn             安全模式/回滚/日志导出/termux-reset 警告
+  安全体检        security-checkup      ~/.ssh 与敏感文件权限检查修复
   安装软件 包名   install-pkg 包名      安装软件
   卸载软件 包名   remove-pkg 包名       卸载软件
   搜索软件 关键词 search-pkg 关键词     搜索软件包
@@ -3915,6 +4614,38 @@ alias otagengxin='OTA更新'
 alias ota-check='OTA检查'
 alias otajiancha='OTA检查'
 alias ota-settings='OTA设置'
+alias yomu-checkup='刚需体检'
+alias gangxutijian='刚需体检'
+alias yomu-essentials='刚需菜单'
+alias gangxu='刚需菜单'
+alias storage-setup='存储授权'
+alias cunchushouquan='存储授权'
+alias keep-alive='后台保活'
+alias houtaibaohuo='后台保活'
+alias wake-lock-on='唤醒锁开启'
+alias wake-lock-off='唤醒锁关闭'
+alias full-backup='完整备份'
+alias wanzhengbeifen='完整备份'
+alias full-restore='完整恢复'
+alias wanzhenghuifu='完整恢复'
+alias ssh-checkup='SSH体检'
+alias sshtijian='SSH体检'
+alias ssh-key-setup='密钥登录设置'
+alias miyaodenglu='密钥登录设置'
+alias file-transfer='接收文件'
+alias jieshouwenjian='接收文件'
+alias share-file='分享文件'
+alias fenxiangwenjian='分享文件'
+alias open-file='打开文件'
+alias dakaiwenjian='打开文件'
+alias orphan-clean='孤儿包清理'
+alias guerbao='孤儿包清理'
+alias space-monitor='空间监控'
+alias kongjianjiankong='空间监控'
+alias rescue-cn='故障自救'
+alias guzhangzijiu='故障自救'
+alias security-checkup='安全体检'
+alias anquantijian='安全体检'
 alias otashezhi='OTA设置'
 alias install-pkg='安装软件'
 alias remove-pkg='卸载软件'
@@ -4110,7 +4841,13 @@ if [[ -o interactive && -z "${YOMU_TERMUX_BANNER_SHOWN:-}" ]]; then
   printf '\033[38;2;244;114;182m输入「中文帮助」或 yomu-help 查看全部命令；输入「深渊」或 abyss 凝视深渊。\033[0m\n'
 fi
 EOF
-ok_msg "简体中文环境、中文命令、历史建议、语法高亮、仪式开场已写入"
+if command -v zsh >/dev/null 2>&1 && ! zsh -n "$HOME/.zshrc" 2>/dev/null; then
+  warn_msg "新 .zshrc 语法校验未通过，自动回滚安装前备份，避免终端开不了。"
+  [ -f "$backup_dir/.zshrc" ] && cp -a "$backup_dir/.zshrc" "$HOME/.zshrc"
+  record_failure "配置" ".zshrc" "写后语法校验失败，已回滚旧版" "重跑安装器或 OTA更新"
+else
+  ok_msg "简体中文环境、中文命令、历史建议、语法高亮、仪式开场已写入（.zshrc 语法校验通过）"
+fi
 
 
 section "第 9 步：写入 tmux 星云会话与上限 TUI 主题"
@@ -4301,7 +5038,7 @@ ok_msg "tmux 星云会话、yazi/lazygit/neovim/atuin/zellij/mpv/glow 蓝紫星�
 
 section "第 10 步：写入 Widget 快捷方式、Boot 示例与上限说明"
 mkdir -p "$HOME/.shortcuts"
-for shortcut in 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置; do
+for shortcut in 刚需体检 刚需菜单 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置 完整备份 空间监控 故障自救; do
   cat > "$HOME/.shortcuts/$shortcut.sh" <<EOF_SHORTCUT
 #!/data/data/com.termux/files/usr/bin/bash
 # Yōmu Termux:Widget 快捷方式：$shortcut（需要同来源 Termux:Widget 附加应用）
@@ -5067,7 +5804,7 @@ ok_msg "v5 社区层模块已写入：服务器示例/自启示例(默认禁用)
 ok_msg "图形外层/Debian/TUR/桌面全家桶/虚拟化/多发行版/AI外层/酒馆一键模块、补回组件脚本、Root 层可选模块已写入"
 
 cat > "$config_dir/README-上限版.md" <<'EOF_README'
-# Yōmu Termux 深渊仪式版 v8.1 说明
+# Yōmu Termux 刚需体检版 v8.2 说明
 
 星球是秩序，星云是浪漫，克苏鲁是深渊。
 五条死线：适配中国大陆网络、仪式感拉满、最大上限、能升级的全部升级到最新最前沿、
@@ -5078,8 +5815,8 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：深渊仪式版 v8.1 主安装器（完整包含 v8.0.1，版本 8.1.0）
-- `yomu-termux-仪式感安装.sh`：v8.1 中文名副本，内容与主文件一致
+- `yomu-termux-install.sh`：刚需体检版 v8.2 主安装器（完整包含 v8.1，版本 8.2.0）
+- `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
@@ -5093,6 +5830,23 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
   断点续传多源+SHA-256 校验+手动解包兜底；aider 因 PyPI 版要求 Python<3.13，
   系统 Python 3.14 改走 proot Debian + uv 指定 Python 3.12 隔离安装。
 - 失败清单透传真实报错尾行，不再只有笼统原因。
+
+## v8.2.0 刚需体检版（社区刚需共识补齐 + 底层核查）
+- 「刚需体检」一键全检：存储权限/保活/备份/SSH/剪贴板/通知/tmux/空间/软件源/
+  OTA/API 权限逐项/Boot/Widget/附加应用，每项 ✓/⚠/✗ + 修复命令；安卓不开放
+  自动检测的（电池白名单、API 授权）诚实标 ⚠ 并给逐步引导，绝不假装已授权。
+- 新增：存储授权、后台保活（唤醒锁开关+电池白名单+phantom process killer
+  中文说明与 ADB 原文，不自动执行）、完整备份/完整恢复（PREFIX+HOME 分开、
+  空间预检、双重确认）、SSH体检/密钥登录设置（权限自动修复、ed25519 引导、
+  连接模板与心跳配置）、接收文件/分享文件/打开文件（scp/rsync 模板）、
+  孤儿包清理（预览确认）、空间监控、故障自救（安全模式/脱敏日志导出/
+  termux-reset 警告不自动执行）、安全体检、刚需菜单。英文/拼音兜底、仪式
+  菜单/上限菜单/中文帮助/Widget 同步。无大体积新增默认下载。
+- 底层核查修复：安装器并发锁防双开（死锁自动回收）、INT/TERM 信号陷阱
+  （杀仪式后台进程、恢复终端、清临时文件、释放锁）、临时文件注册清理
+  （含此前不清理的镜像测速临时文件）、.zshrc 写后语法校验失败自动回滚、
+  OTA 下载先落 .part 原子改名 + 执行前 bash -n、日志轮转与备份轮转
+  （配置备份留 5 份/OTA 备份留 3 份）、配置与备份目录权限 700。
 
 ## v8.1.0 深渊仪式版（全程仪式）
 - 安装全程仪式：开场原创动画（星云汇聚、星球升起、蝴蝶结徽记、五邪神剪影依次
@@ -5333,7 +6087,7 @@ cat > "$config_dir/恢复旧配置.sh" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 set -u
 backup_dir="$backup_dir"
-for file in .zshrc .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/五神图鉴.sh .shortcuts/巨眼窥视.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh; do
+for file in .zshrc .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/五神图鉴.sh .shortcuts/巨眼窥视.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh .shortcuts/刚需体检.sh .shortcuts/刚需菜单.sh .shortcuts/完整备份.sh .shortcuts/空间监控.sh .shortcuts/故障自救.sh; do
   if [ -e "\$backup_dir/\$file" ]; then
     mkdir -p "\$HOME/\$(dirname "\$file")"
     cp -a "\$backup_dir/\$file" "\$HOME/\$file"
@@ -5373,7 +6127,7 @@ else
 fi
 
 ritual_finale
-printf "\n${pink}🎀 深渊仪式版 v8.1 全程仪式完成，妖夢！${reset}\n"
+printf "\n${pink}🎀 刚需体检版 v8.2 全程仪式完成，妖夢！${reset}\n"
 printf "${cyan}现在完全退出 Termux，再重新打开（原地升级，不用卸载 v1/v2/v3）。${reset}\n"
 printf "检查点：toilet 渐变 YOMU 横幅、中文系统卡、双行蝴蝶结提示符。\n"
 printf "游戏菜单：${cyan}游戏菜单${reset} / yomu-games；本地 AI：${gold}下载模型${reset}（大陆镜像选档）后 ${gold}本地AI对话${reset}（模型不默认下载）\n"
@@ -5386,6 +6140,7 @@ printf "桌面：${cyan}桌面${reset} / xfce-desktop；Debian：${cyan}Debian${
 printf "社区玩法：${gold}社区菜单${reset} / yomu-community；服务器：${gold}服务器菜单${reset}；我的世界：${gold}我的世界服务器 安装${reset}\n"
 printf "星云待机：${gold}待机${reset} / standby 挂机仪式屏（任意键唤醒）；${gold}待机设置${reset} 改自动待机与防烧屏（严格模式默认开）\n"
 printf "最新前沿：${gold}全面升级${reset} / yomu-upgrade 全部升最新；${gold}检查更新${reset} / yomu-check-updates；${gold}版本报告${reset} / yomu-versions\n"
+printf "刚需体检：${gold}刚需体检${reset} / yomu-checkup 一键全检；${gold}刚需菜单${reset} 存储授权/后台保活/完整备份/SSH体检/故障自救\n"
 printf "OTA持续更新：${gold}OTA检查${reset} / ota-check；${gold}OTA更新${reset} / ota-update；${gold}OTA设置${reset} / ota-settings（默认源 GitHub 公开分发仓，自动检查只提示不自动装）\n"
 printf "真正上限：${gold}上限菜单${reset} / yomu-ceiling；${gold}上限地图${reset} / yomu-map；桌面菜单/发行版菜单/服务菜单/模拟器菜单/硬件菜单\n"
 printf "上限说明：%s/README-上限版.md\n" "$config_dir"
