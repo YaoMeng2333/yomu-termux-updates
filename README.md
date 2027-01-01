@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.3.1 细节拉满版 / Detail-Maxed Edition · Latest
+## v8.3.2 五项根治版 / Five-Fix Edition · Latest
+
+真机五项反馈根治：OTA 清单缓存穿透+GitHub API 兜底（不再误报最新，显示源上版本与抓取时间）；守护小图/内部读文件改 _yomu_cat 绝对路径绕开 cat=bat 别名（无 File 头行号）；运行时间多路解析不假 0；局域网私网优选排除代理接口；中文命令全量 ~/.local/bin wrapper，非交互 shell 可调用。Five real-device fixes: OTA manifest cache-busting with GitHub API fallback; absolute-path cat bypassing the bat alias; multi-path uptime without fake zeros; LAN private-IP preference excluding proxy interfaces; all Chinese commands as ~/.local/bin wrappers callable non-interactively.
+
+## v8.3.1 细节拉满版 / Detail-Maxed Edition
 
 字符终端细节上限（不走 X11）：主视觉精修重绘（星云层次、星球光晕星环云带、蝴蝶结蕾丝、巨眼虹膜纤维血丝双高光、触手吸盘、十字星芒），chafa 参数调优（block+border+half、din99d、ordered 抖动）；开场八帧动画约 1.2 秒可跳过可关，铭文逐字、星轨双线边框流动一轮后静止；字标逐段六色流光、系统卡图标对齐、键帽式快捷、提醒徽章化、五神守护小图精修+低语文案；提示符星球/巨眼状态符。数据真实、不破版、不闪不跳、缓存启动快零回归。Detail-maxed within the character terminal (no X11): refined hero art, tuned chafa rendering, eight-frame opening, typewriter inscription, double orbit borders, six-color flowing wordmark, icon-aligned system card, keycap shortcuts, badge alerts, refined guardian thumbnails with whispers; zero regression.
 

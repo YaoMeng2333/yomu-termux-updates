@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 细节拉满版 v8.3.1（完整包含 v1-v8.3.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 五项根治版 v8.3.2（完整包含 v1-v8.3.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.3.1"
+YOMU_VERSION="8.3.2"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -211,7 +211,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 细节拉满版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 五项根治版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -245,7 +245,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 细节拉满版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 五项根治版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -18353,6 +18353,11 @@ export LESS='-R -i -M'
 export CLICOLOR=1
 export COLORTERM=truecolor
 export TERM=xterm-256color
+# v8.3.2 真 cat：zsh 别名在解析期展开，command cat 仍会变成 command bat（带 File 头/行号），
+# 必须走绝对路径。所有内部读文件/渲染一律 _yomu_cat，绝不走 cat=bat 别名。
+_yomu_cat() { command "${PREFIX:-/data/data/com.termux/files/usr}/bin/cat" "$@"; }
+# v8.3.2 中文命令脚本兜底：~/.local/bin 内 wrapper 让非交互 shell（exec zsh -c）也能调用
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
 HISTFILE="$HOME/.zsh_history"
 HISTSIZE=50000
@@ -18581,7 +18586,7 @@ _yomu_god_thumb() {
   # 今日守护真彩小图（16x8 半块），不可用时静默跳过
   local gi="$1" cache
   [[ -t 1 ]] || return 0
-  cache="$(_yomu_art_cache "god${gi}" 16 8)" && cat "$cache"
+  cache="$(_yomu_art_cache "god${gi}" 16 8)" && _yomu_cat "$cache"  # command 绕开 cat=bat 别名，绝不带 File 头与行号
 }
 _yomu_home_art_fallback() {
   # 原创主视觉（降级线框版）：星云环绕星球、蝴蝶结徽记、巨眼半睁（蓝紫粉渐变逐行）
@@ -18680,9 +18685,9 @@ _yomu_battery() {
   local base="${YOMU_POWER_SUPPLY_DIR:-/sys/class/power_supply}" d cap st json pct
   for d in "$base"/battery "$base"/Battery "$base"/*; do
     [[ -r "$d/capacity" ]] || continue
-    cap="$(cat "$d/capacity" 2>/dev/null)"
+    cap="$(_yomu_cat "$d/capacity" 2>/dev/null)"
     case "$cap" in ''|*[!0-9]*) continue ;; esac
-    st="$(cat "$d/status" 2>/dev/null)"
+    st="$(_yomu_cat "$d/status" 2>/dev/null)"
     case "$st" in
       Charging) echo "$cap% · 充电中" ;; Full) echo "$cap% · 已充满" ;;
       Discharging) echo "$cap% · 放电中" ;; *) echo "$cap%" ;;
@@ -18708,28 +18713,59 @@ _yomu_battery() {
   echo '未知'
 }
 _yomu_lan() {
-  local all='' ipaddr
-  all="$(ip -4 -o addr show scope global 2>/dev/null)"
-  [[ -z "$all" ]] && all="$(ip -4 addr show 2>/dev/null)"
-  [[ -z "$all" ]] && all="$(ifconfig 2>/dev/null)"
-  [[ -z "$all" ]] && all="$(hostname -I 2>/dev/null)"
-  for ipaddr in $(printf '%s' "$all" | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)'); do
-    echo "$ipaddr"; return 0
+  # 私网优选 192.168 > 10 > 172.16/12，排除 tun/proxy/vpn 虚拟接口（真机曾误抓代理 172.19.0.1）
+  local raw='' line iface ipaddr best='' best_score=99 score
+  local -a f
+  raw="$(ip -4 -o addr show scope global 2>/dev/null)"
+  if [[ -n "$raw" ]]; then
+    while IFS= read -r line; do
+      f=(${=line}); iface="${f[2]:-}"; ipaddr="${f[4]%%/*}"
+      case "${iface:l}" in *tun*|*tap*|*proxy*|*clash*|*vpn*|*ppp*|*wg*|*docker*|*veth*) continue ;; esac
+      case "$ipaddr" in
+        192.168.*) score=1 ;;
+        10.*) score=2 ;;
+        172.1[6-9].*|172.2[0-9].*|172.3[01].*) score=3 ;;
+        *) continue ;;
+      esac
+      if (( score < best_score )); then best_score=$score; best="$ipaddr"; fi
+    done <<< "$raw"
+    [[ -n "$best" ]] && { echo "$best"; return 0; }
+  fi
+  raw="$(ifconfig 2>/dev/null) $(hostname -I 2>/dev/null)"
+  for ipaddr in $(printf '%s' "$raw" | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}'); do
+    case "$ipaddr" in
+      192.168.*) score=1 ;;
+      10.*) score=2 ;;
+      172.1[6-9].*|172.2[0-9].*|172.3[01].*) score=3 ;;
+      *) continue ;;
+    esac
+    if (( score < best_score )); then best_score=$score; best="$ipaddr"; fi
   done
-  echo '未连接'
+  [[ -n "$best" ]] && echo "$best" || echo '未连接'
 }
 _yomu_uptime_sec() {
+  # 多路解析：/proc/uptime → uptime 命令 → /proc/stat btime；全失败输出 -1（显示未知，绝不假 0）
   local sec=''
-  sec="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null)"
-  case "$sec" in ''|*[!0-9]*|0)
-    local btime now
-    btime="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
-    now="$(date +%s)"
-    case "$btime" in ''|*[!0-9]*) sec=0 ;; *) sec=$(( now - btime )) ;; esac
-    ;;
+  sec="$(awk '$1 ~ /^[0-9.]+$/ {printf "%d", $1; exit}' /proc/uptime 2>/dev/null)"
+  case "$sec" in ''|*[!0-9]*|0) ;; *) echo "$sec"; return 0 ;; esac
+  local up_out; up_out="$(uptime 2>/dev/null)"
+  if [[ "$up_out" =~ 'up[[:space:]]+([0-9]+)[[:space:]]+days?,[[:space:]]+([0-9]+):([0-9]+)' ]]; then
+    echo $(( match[1] * 86400 + match[2] * 3600 + match[3] * 60 )); return 0
+  elif [[ "$up_out" =~ 'up[[:space:]]+([0-9]+)[[:space:]]+days?,[[:space:]]+([0-9]+)[[:space:]]+min' ]]; then
+    echo $(( match[1] * 86400 + match[2] * 60 )); return 0
+  elif [[ "$up_out" =~ 'up[[:space:]]+([0-9]+):([0-9]+)' ]]; then
+    echo $(( match[1] * 3600 + match[2] * 60 )); return 0
+  elif [[ "$up_out" =~ 'up[[:space:]]+([0-9]+)[[:space:]]+min' ]]; then
+    echo $(( match[1] * 60 )); return 0
+  fi
+  local btime now
+  btime="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
+  now="$(date +%s)"
+  case "$btime" in ''|*[!0-9]*) ;; *)
+    sec=$(( now - btime ))
+    if (( sec > 0 )); then echo "$sec"; return 0; fi ;;
   esac
-  (( sec < 0 )) && sec=0
-  echo "$sec"
+  echo -1
 }
 _yomu_home_syscard() {
   # 单栏紧凑中文系统卡：标签值同行、长值截断、真实剩余储存、局域网一条
@@ -18742,7 +18778,11 @@ _yomu_home_syscard() {
   [[ "$android" == 'Android ' ]] && android="$(uname -s)"
   kernel="$(uname -r)"; kernel="${kernel%%-*}"
   local upsec; upsec="$(_yomu_uptime_sec)"
-  up="$(( upsec / 86400 ))天 $(( upsec % 86400 / 3600 ))时 $(( upsec % 3600 / 60 ))分"
+  if (( upsec > 0 )); then
+    up="$(( upsec / 86400 ))天 $(( upsec % 86400 / 3600 ))时 $(( upsec % 3600 / 60 ))分"
+  else
+    up='未知'
+  fi
   pkgs="$(grep -c '^Package:' "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/dpkg/status" 2>/dev/null || echo '?')"
   shellv="zsh ${ZSH_VERSION:-}"
   term="Termux ${TERMUX_VERSION:-}"
@@ -19133,7 +19173,7 @@ GUI包管理() { _yomu_run termux-gui-pkg "$@"; }
 下载器() { _yomu_run aria2c "$@"; }
 同步文件() { _yomu_run rclone "$@"; }
 录终端() { _yomu_run asciinema rec "$@"; }
-幸运语() { _yomu_has fortune && fortune | { _yomu_has cowsay && cowsay || command cat; }; }
+幸运语() { _yomu_has fortune && fortune | { _yomu_has cowsay && cowsay || _yomu_cat; }; }
 
 
 # ===== v6 星云待机模式：挂机仪式屏（原创实现）=====
@@ -19767,7 +19807,7 @@ _yomu_standby_show() {
   (( _sb_auto )) || onoff_auto='关'
   (( _sb_wakelock )) || onoff_wake='关'
   (( _sb_tmux_lock )) && onoff_tmux='开'
-  command cat <<设置
+  _yomu_cat <<设置
 🪐🎀 Yōmu 星云待机设置（配置：$(_yomu_standby_conf_file)）
  自动待机：$onoff_auto（空闲 $_sb_idle_min 分钟进入；SSH 会话默认不自动待机）
  场景轮换：每 $_sb_rotate_sec 秒（生效场景：$_sb_scenes；高闪场景默认移出轮换，手动单选仍可用）
@@ -19799,7 +19839,7 @@ _yomu_standby_show() {
     显示|show|'')
       _yomu_standby_show
       [[ -n "${1:-}" ]] && return 0
-      command cat <<'菜单'
+      _yomu_cat <<'菜单'
  1 自动待机 开/关切换   2 空闲分钟数     3 轮换秒数
  4 唤醒锁 开/关切换     5 低电量阈值     6 tmux锁屏 开/关切换
  7 立即进入待机         8 护屏严格 开/关切换
@@ -19930,7 +19970,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
     fi
   done
   if [[ -f "$HOME/.config/yomu-termux/maple-font-version.txt" ]]; then
-    echo "  Maple Mono NF CN 字体：$(command cat "$HOME/.config/yomu-termux/maple-font-version.txt")（GitHub 最新 release）"
+    echo "  Maple Mono NF CN 字体：$(_yomu_cat "$HOME/.config/yomu-termux/maple-font-version.txt")（GitHub 最新 release）"
   else
     echo '  Maple Mono NF CN 字体：版本未记录（重跑安装器核对最新 release）'
   fi
@@ -20033,7 +20073,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.3.1'
+YOMU_TERMUX_VERSION='8.3.2'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -20081,10 +20121,42 @@ _yomu_ota_fetch_manifest() {
   fi
   _yomu_has jq || { echo '✗ 缺少 jq，无法解析 OTA manifest：pkg install -y jq 后重试。'; return 2; }
   _yomu_has curl || { echo '✗ 缺少 curl，无法下载 OTA manifest：pkg install -y curl 后重试。'; return 2; }
-  if ! curl -fsSL --connect-timeout 5 --max-time 25 --retry 2 --retry-delay 2 -o "$out" "$url"; then
-    echo '⚠ OTA manifest 下载失败（大陆网络/源不可达），已失败隔离，不影响现有终端。稍后重跑「OTA检查」。'
-    return 1
+  # v8.3.2 缓存穿透：随机参数 + no-cache 头，防 CDN 旧清单误报最新（真机检测不到 8.3.1 根因）
+  local bust url_bust sep='?'
+  bust="$(date +%s)-$$-${RANDOM:-0}"
+  [[ "$url" == *'?'* ]] && sep='&'
+  url_bust="${url}${sep}yomu_cb=${bust}"
+  _yomu_ota_fetch_via='raw 缓存穿透'
+  if ! curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+       --connect-timeout 5 --max-time 25 --retry 2 --retry-delay 2 -o "$out" "$url_bust"; then
+    # GitHub API contents 兜底（raw 域被缓存/污染时走 api.github.com 取最新文件）
+    local rest owner repo branch fpath api_url
+    local -a parts
+    rest="${url#https://raw.githubusercontent.com/}"
+    if [[ "$rest" != "$url" ]]; then
+      parts=(${(s:/:)rest})
+      owner="${parts[1]:-}"; repo="${parts[2]:-}"; branch="${parts[3]:-}"
+      fpath="${(j:/:)parts[4,-1]}"
+      if [[ -n "$owner" && -n "$repo" && -n "$branch" && -n "$fpath" ]]; then
+        api_url="https://api.github.com/repos/${owner}/${repo}/contents/${fpath}?ref=${branch}&yomu_cb=${bust}"
+        if curl -fsSL -H 'Accept: application/vnd.github.raw+json' \
+             -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+             --connect-timeout 5 --max-time 25 --retry 1 -o "$out" "$api_url"; then
+          _yomu_ota_fetch_via='GitHub API 兜底'
+        else
+          echo '⚠ OTA manifest 下载失败（大陆网络/源不可达，raw 与 API 双路均失败），已失败隔离，不影响现有终端。稍后重跑「OTA检查」。'
+          return 1
+        fi
+      else
+        echo '⚠ OTA manifest 下载失败（大陆网络/源不可达），已失败隔离，不影响现有终端。稍后重跑「OTA检查」。'
+        return 1
+      fi
+    else
+      echo '⚠ OTA manifest 下载失败（大陆网络/源不可达），已失败隔离，不影响现有终端。稍后重跑「OTA检查」。'
+      return 1
+    fi
   fi
+  _yomu_ota_fetched_at="$(date '+%Y-%m-%d %H:%M:%S')"
   if ! jq -e '
       (.version | type=="string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) and
       (.url | type=="string" and startswith("https://")) and
@@ -20122,6 +20194,7 @@ OTA检查() {
       printf '%s\n' "$notice" > "$(_yomu_ota_dir)/ota-notice.txt"
     else
       echo "$notice"
+      echo "  源上版本：v$latest · 清单抓取：${_yomu_ota_fetched_at:-未知}（${_yomu_ota_fetch_via:-raw}）"
       echo "— 更新日志（中文）—"; jq -r '.changelog_zh' "$manifest"
       echo "— Changelog (EN) —"; jq -r '.changelog_en' "$manifest"
       echo "  发布时间：$(jq -r '.published_at' "$manifest") · 大小：$(jq -r '.size' "$manifest") 字节"
@@ -20129,7 +20202,7 @@ OTA检查() {
     rm -f "$manifest"; return 0
   fi
   rm -f "$manifest"
-  (( quiet )) || echo "🎀 星云终端已是 OTA 最新版 v$current（源上版本 v$latest）。软件包最新化用「全面升级」。"
+  (( quiet )) || echo "🎀 星云终端已是 OTA 最新版 v$current（源上版本 v$latest · 清单抓取 ${_yomu_ota_fetched_at:-未知} · ${_yomu_ota_fetch_via:-raw}）。软件包最新化用「全面升级」。"
   return 0
 }
 OTA更新() {
@@ -20158,7 +20231,7 @@ OTA更新() {
     echo "✗ 源上 v$latest 低于当前 v$current，禁止降级。确需降级：OTA更新 --force 并二次确认。"
     rm -f "$manifest"; return 1
   fi
-  echo "当前版本：v$current → 目标版本：v$latest（发布 $(jq -r '.published_at' "$manifest")，$size 字节）"
+  echo "当前版本：v$current → 目标版本：v$latest（发布 $(jq -r '.published_at' "$manifest")，$size 字节 · 清单抓取 ${_yomu_ota_fetched_at:-未知} · ${_yomu_ota_fetch_via:-raw}）"
   echo '— 更新日志（中文）—'; jq -r '.changelog_zh' "$manifest"
   echo '— Changelog (EN) —'; jq -r '.changelog_en' "$manifest"
   local answer
@@ -20175,7 +20248,8 @@ OTA更新() {
   dl_dir="$(_yomu_ota_dir)/ota-download"; mkdir -p "$dl_dir"
   dl_file="$dl_dir/yomu-termux-install-v$latest.sh"
   echo '✦ 下载新版安装器（HTTPS，大陆网络重试）……'
-  if ! curl -fL --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file.part" "$url"; then
+  local dl_sep='?'; [[ "$url" == *'?'* ]] && dl_sep='&'
+  if ! curl -fL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 300 --retry 3 --retry-delay 3 -o "$dl_file.part" "${url}${dl_sep}yomu_cb=$(date +%s)-$$"; then
     echo '⚠ 下载失败（大陆网络/源不可达），已失败隔离，现有终端不受影响。稍后重跑「OTA更新」。'
     rm -f "$dl_file.part" "$manifest"; return 1
   fi
@@ -20278,7 +20352,7 @@ _yomu_ota_auto_check() {
   # 启动时：先瞬间显示上次后台检查留下的新版提示，再按间隔后台刷新（不拖慢启动）。
   local notice="$(_yomu_ota_dir)/ota-notice.txt"
   if [[ -f "$notice" ]]; then
-    command cat "$notice"; rm -f "$notice"
+    _yomu_cat "$notice"; rm -f "$notice"
   fi
   [[ "$(_yomu_ota_get auto_check 1)" == '1' ]] || return 0
   [[ -n "$(_yomu_ota_get manifest_url 'https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/ota-manifest.json')" ]] || return 0
@@ -20295,7 +20369,7 @@ _yomu_ota_auto_check() {
 补回组件() { bash "$HOME/.config/yomu-termux/补回组件.sh" "$@"; }
 查看失败清单() {
   if [[ -f "$HOME/.config/yomu-termux/安装失败清单.txt" ]]; then
-    command cat "$HOME/.config/yomu-termux/安装失败清单.txt"
+    _yomu_cat "$HOME/.config/yomu-termux/安装失败清单.txt"
   else
     echo '🎀 没有失败清单文件；运行 v8 安装器后会生成。'
   fi
@@ -20546,7 +20620,7 @@ _yomu_pick_model() {
   echo "🎀 酒馆备份完成（data 角色卡/聊天/世界书 + config.yaml）：$dest"
 }
 酒馆说明() {
-  command cat <<'酒馆说明'
+  _yomu_cat <<'酒馆说明'
 🪐🎀 AI 酒馆 SillyTavern 说明
 启动：酒馆（tavern/jiuguan），浏览器开 http://127.0.0.1:8000，Ctrl+C 停止。
 更新：酒馆更新（保护 data/）；备份：酒馆备份（data+config.yaml 带日期目录）。
@@ -20583,7 +20657,7 @@ Typst排版() { _yomu_run_pkg typst typst "$@"; }
 密码库() { _yomu_run_pkg pass pass "$@"; }
 备份工具() { _yomu_run_pkg restic restic "$@"; }
 游戏菜单() {
-  command cat <<'游戏'
+  _yomu_cat <<'游戏'
 🎮 Yōmu 终端游戏菜单（输入编号回车，q 退出）
  1  2048          2  吃豆人        3  贪吃蛇        4  自动贪吃蛇
  5  俄罗斯方块    6  月球车        7  数独          8  国际象棋
@@ -20644,7 +20718,7 @@ _yomu_x11_session() {
 启动i3() { _yomu_x11_session i3 i3; }
 启动Sway() { echo '⚠ Sway 是 Wayland 合成器，与 Termux:X11 的 X 服务模型不合，属实验项、未真机验证；不假装可用。'; return 1; }
 桌面菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 桌面菜单（输入编号回车，q 退出；需 Termux:X11 APK 同来源已装）
  1 XFCE（首选最稳） 2 LXQt        3 MATE（重型）   4 Cinnamon（重型）
  5 KDE Plasma（超重）6 Fluxbox     7 Openbox        8 i3 平铺
@@ -20687,7 +20761,7 @@ Void() { _yomu_distro void "Void Linux"; }
 Manjaro() { _yomu_distro manjaro Manjaro; }
 安装发行版() { bash "$HOME/.config/yomu-termux/安装发行版.sh" "$@"; }
 发行版菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 发行版菜单（proot 容器；编号进入，i+编号安装，q 退出）
  1 Debian（默认已装） 2 Alpine（默认已装） 3 Ubuntu 24.04   4 Arch Linux ARM
  5 Fedora            6 openSUSE          7 Void          8 Manjaro
@@ -20729,7 +20803,7 @@ Wine运行() {
   fi
 }
 安卓开发() {
-  command cat <<'说明'
+  _yomu_cat <<'说明'
 🪐🎀 手机上编译 APK 的完整链路（已装引擎，项目与签名密钥自备）：
  1 工具：android-tools(adb/fastboot) aapt apksigner dx/d8 openjdk-21 gradle kotlin ndk-sysroot
  2 编译：gradle assembleDebug（大陆网络：Gradle 依赖走已配置镜像/代理，失败看日志重试）
@@ -20740,7 +20814,7 @@ Wine运行() {
 说明
 }
 服务菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 自托管服务菜单（编号查看启动方式，q 退出；服务默认不自启）
  1 Nginx 网页服务   2 Caddy 网页服务    3 Gitea 代码托管   4 Jellyfin 媒体服务
  5 Tor 节点         6 IPFS 节点         7 SSH 服务端       8 Samba 文件共享
@@ -20763,7 +20837,7 @@ Wine运行() {
   esac
 }
 模拟器菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 模拟器菜单（只装引擎，游戏 ROM 自备合法来源；编号启动，q 退出）
  1 RetroArch 全能模拟器 2 PPSSPP（TUR） 3 ScummVM 冒险游戏 4 DOSBox
  5 DOSBox-X            6 终端游戏菜单
@@ -20780,7 +20854,7 @@ Wine运行() {
   esac
 }
 硬件菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 硬件菜单（Termux:API 已确认在机；部分需在系统设置授予权限，q 退出）
  1 电池状态     2 相机信息     3 拍照（后置）  4 GPS定位
  5 传感器列表   6 剪贴板读取   7 WiFi信息     8 短信列表
@@ -20820,7 +20894,7 @@ Wine运行() {
 }
 # ===== v5 社区上限入口：旧手机服务器/游戏服/编程代理/NetHunter/DNS/机器人/NAS/硬核 =====
 服务器菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 旧手机服务器菜单（默认只听本机/局域网，绝不默认暴露公网；q 退出）
  1 SSH启动      2 SSH停止       3 SSH状态      4 服务状态总览
  5 发布静态站   6 反代示例      7 电池守护     8 开机自启说明
@@ -20866,7 +20940,7 @@ SSH状态() { pgrep -a sshd 2>/dev/null || echo 'SSH 未运行。输入「SSH启
   (cd "$dir" && python3 -m http.server "$port" --bind 127.0.0.1)
 }
 反代示例() {
-  command cat <<'示例'
+  _yomu_cat <<'示例'
 🪐🎀 反向代理示例（本地端口，默认不暴露公网；配置文件已写到 ~/.config/yomu-termux/server/）
 Caddy:  caddy run --config ~/.config/yomu-termux/server/Caddyfile.example
         示例把 127.0.0.1:18080 反代到酒馆 127.0.0.1:8000，按需改端口。
@@ -20881,7 +20955,7 @@ Nginx:  nginx -c ~/.config/yomu-termux/server/nginx.conf.example -p ~/.config/yo
   _yomu_run termux-battery-status 2>/dev/null || echo '⚠ Termux:API 不可用或未授权，无法读电池状态。'
 }
 开机自启说明() {
-  command cat <<'说明'
+  _yomu_cat <<'说明'
 🪐🎀 开机自启（默认不启用）：
 1 先从 F-Droid 同来源安装 Termux:Boot 并打开一次（同签名才可共存）。
 2 自启脚本已写入 ~/.termux/boot/yomu-server.sh.disabled（.disabled 后缀=不启用）。
@@ -20907,7 +20981,7 @@ Nginx:  nginx -c ~/.config/yomu-termux/server/nginx.conf.example -p ~/.config/yo
   esac
 }
 编程代理() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu AI 编程代理菜单（绝不预置密钥/账号；q 退出）
  1 aider（开源，默认尝试装；可接本地 Ollama 或自填云端密钥）
  2 安装/重试全部代理模块（Claude Code/Codex/Gemini CLI/opencode 说明与安装）
@@ -20930,7 +21004,7 @@ NetHunter() {
   bash "$HOME/.config/yomu-termux/安装NetHunter.sh"
 }
 DNS去广告() {
-  command cat <<'说明'
+  _yomu_cat <<'说明'
 🪐🎀 全屋 DNS 去广告（诚实版）：
 无 root 时安卓禁止绑定 1024 以下端口，53 端口绑不了，假装能绑是骗人。
 可行方案：AdGuard Home 官方 arm64 二进制跑高端口 5353（管理页 3000），
@@ -20942,7 +21016,7 @@ DNS去广告() {
   bash "$HOME/.config/yomu-termux/安装DNS去广告.sh"
 }
 机器人菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 自动化机器人菜单（模板原创，token 用户自填，绝不预置；q 退出）
  1 生成机器人脚手架（Telegram/Discord/RSS推送/价格监控骨架）
  2 定时任务示例（cronie）
@@ -20997,7 +21071,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   echo '   社区路线是安卓 RTL-SDR Driver 应用 + USB OTG 接收棒 + dump1090 类应用，硬件与应用自备。'
 }
 社区菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 社区上限菜单 v5（编号进入，q 退出）
  1 服务器菜单   2 我的世界服务器 3 编程代理     4 NetHunter
  5 DNS去广告    6 机器人菜单     7 文件分享     8 下载机
@@ -21015,7 +21089,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
 }
 
 上限菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu OTA前沿菜单总入口 v8（编号进入，q 退出）
  1 桌面菜单     2 发行版菜单   3 服务菜单     4 模拟器菜单
  5 硬件菜单     6 游戏菜单     7 仪式菜单     8 网络诊断
@@ -21040,7 +21114,7 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   esac
 }
 上限地图() {
-  command cat <<'地图'
+  _yomu_cat <<'地图'
 🪐🎀 Yōmu Termux OTA前沿地图 v8（四分类）
 【已落地默认层】中文仪式终端/TUI/游戏/浏览器邮件/开发多语言/本地AI引擎/数据库/
   自托管服务(Nginx/Caddy/Gitea/Jellyfin/Tor/IPFS/Samba/FTP)/安卓开发工具链/
@@ -21069,9 +21143,9 @@ Tor状态() { echo '🧅 Tor：启动 tor 后 SOCKS5 127.0.0.1:9050；大陆网�
   echo '🎀 Yōmu 网络诊断（中国大陆网络适配）'
   echo '— 当前软件源 —'
   local apt_dir="${PREFIX:-/data/data/com.termux/files/usr}/etc/apt"
-  command cat "$apt_dir/sources.list" 2>/dev/null || echo '未找到 sources.list'
-  command cat "$apt_dir/sources.list.d/x11.list" 2>/dev/null || echo '未找到 x11.list（X11 源未启用）'
-  [ -f "$apt_dir/sources.list.d/root.list" ] && command cat "$apt_dir/sources.list.d/root.list"
+  _yomu_cat "$apt_dir/sources.list" 2>/dev/null || echo '未找到 sources.list'
+  _yomu_cat "$apt_dir/sources.list.d/x11.list" 2>/dev/null || echo '未找到 x11.list（X11 源未启用）'
+  [ -f "$apt_dir/sources.list.d/root.list" ] && _yomu_cat "$apt_dir/sources.list.d/root.list"
   echo '— 代理环境 —'
   if [[ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]]; then
     echo '检测到代理环境变量：有（不显示凭据值，安装器会尊重现有代理）'
@@ -21298,7 +21372,7 @@ _yomu_addon_state() {
     echo '  下载目录快捷：cd ~/storage/downloads；相册：~/storage/dcim；共享根：~/storage/shared'
     return 0
   fi
-  command cat <<'引导'
+  _yomu_cat <<'引导'
 逐步引导：
  1 下面会运行 termux-setup-storage，安卓会弹出权限申请，点「允许」。
  2 若没弹窗或点了拒绝：设置 → 应用 → Termux → 权限 → 文件和媒体（存储）→ 允许。
@@ -21341,7 +21415,7 @@ _yomu_addon_state() {
     开|on) 唤醒锁开启; return $? ;;
     关|off) 唤醒锁关闭; return $? ;;
   esac
-  command cat <<'引导'
+  _yomu_cat <<'引导'
 🪐🎀 后台保活（社区刚需：防安卓杀后台，三件套缺一不可）
 【一】唤醒锁（脚本能做的）
   后台保活 开 / 唤醒锁开启 —— 跑长任务、SSH、下载时开；用完 后台保活 关 省电。
@@ -21418,7 +21492,7 @@ _yomu_addon_state() {
   fi
   echo "  备份目录：$src"
   ls -lh "$src" 2>/dev/null
-  command cat <<'风险'
+  _yomu_cat <<'风险'
 ⚠ 风险说明（中文版，不吓唬、不淡化）：
  1 恢复会覆盖当前全部软件包与 HOME 文件，备份之后新增/修改的内容会丢失。
  2 恢复中途断电/杀进程可能让 Termux 处于半恢复状态；请插电、开唤醒锁再做。
@@ -21520,7 +21594,7 @@ SSH体检() {
     echo '✓ 本机 ed25519 密钥已存在（不覆盖）。'
     chmod 600 "$HOME/.ssh/id_ed25519" 2>/dev/null
   fi
-  command cat <<'引导'
+  _yomu_cat <<'引导'
 让电脑能密钥登录手机（推荐方向）：
  1 电脑上生成：ssh-keygen -t ed25519（一路回车，口令自定）
  2 把电脑公钥（~/.ssh/id_ed25519.pub 一整行）追加进手机 ~/.ssh/authorized_keys
@@ -21555,7 +21629,7 @@ SSH体检() {
 }
 接收文件() {
   local ip; ip="$(_yomu_lan_ip)"
-  command cat <<引导
+  _yomu_cat <<引导
 🪐🎀 文件互传全家桶（手机 ↔ 电脑，同一 WiFi）
 【下载目录快捷】cd ~/storage/downloads（先「存储授权」）；安卓下载的东西都在这。
 【发给安卓应用】分享文件 <文件>（termux-share 分享面板）
@@ -21603,7 +21677,7 @@ SSH体检() {
            "$HOME/.config/yomu-termux/ota-backup" "$HOME"/.yomu-termux-backup-*(N); do
     [ -e "$d" ] && printf '  %s\t%s\n' "$(du -sh "$d" 2>/dev/null | cut -f1)" "$d"
   done
-  command cat <<'建议'
+  _yomu_cat <<'建议'
 — 清理建议（按收益排序，都需你确认，绝不自动删）—
  1 清理缓存            —— apt 下载缓存，零风险
  2 孤儿包清理          —— 预览确认后删残留包
@@ -21618,7 +21692,7 @@ SSH体检() {
   case "${1:-说明}" in
     日志|日志导出|导出日志) 日志导出; return $? ;;
   esac
-  command cat <<'说明'
+  _yomu_cat <<'说明'
 🪐🎀 故障自救（从轻到重，一步步来，别一上来就重置）
 【1 安全模式（Failsafe）】.zshrc 写坏/一开就崩时：
   长按 Termux 图标 → Failsafe（或应用内长按新建会话按钮 → failsafe），
@@ -21651,7 +21725,7 @@ SSH体检() {
     echo "设备：$(getprop ro.product.model 2>/dev/null || echo '未知') / Android $(getprop ro.build.version.release 2>/dev/null || echo '?')"
     echo '— 空间 —'; df -h "$HOME" 2>/dev/null
     echo '— 软件包数量 —'; dpkg -l 2>/dev/null | grep -c '^ii' || echo '未知'
-    echo '— 当前源 —'; command cat "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null
+    echo '— 当前源 —'; _yomu_cat "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null
   } > "$stage/概况.txt"
   local f
   for f in "$HOME/.config/yomu-termux/安装失败清单.txt" "$HOME/.config/yomu-termux/version.txt" \
@@ -21709,7 +21783,7 @@ SSH体检() {
 }
 
 刚需菜单() {
-  command cat <<'菜单'
+  _yomu_cat <<'菜单'
 🪐🎀 Yōmu 刚需菜单 v8.2（社区刚需共识，编号进入，q 退出）
  1 刚需体检     2 存储授权     3 后台保活     4 完整备份
  5 完整恢复     6 SSH体检      7 密钥登录设置 8 接收文件
@@ -21727,7 +21801,7 @@ SSH体检() {
 }
 
 中文帮助() {
-  command cat <<'帮助'
+  _yomu_cat <<'帮助'
 🎀 Yōmu Termux 刚需体检版 v8.2 · 中文命令（英文/拼音兜底在右侧）
   星云/首页       yomu / xingyun        全屏仪式首页：星云主视觉+单栏系统卡
   仪式            ritual / yishi        横幅 + 系统卡 + 2 秒星雨（可中断）
@@ -22368,6 +22442,28 @@ EOF_GLOW
 ok_msg "tmux 星云会话、yazi/lazygit/neovim/atuin/zellij/mpv/glow 蓝紫星云主题已写入"
 
 section "第 10 步：写入 Widget 快捷方式、Boot 示例与上限说明"
+# v8.3.2 中文命令全量脚本兜底：解析刚写入的 .zshrc 函数与别名，逐个生成
+# ~/.local/bin 可执行 wrapper，非交互 shell（exec zsh -c '补回组件'）也能调用；
+# 交互 shell 中函数/别名优先于 PATH，不会递归。
+mkdir -p "$HOME/.local/bin"
+yomu_bin_count=0
+for yomu_cmd in $(grep -oE '^[^ #][^ (]*\(\)' "$HOME/.zshrc" 2>/dev/null | tr -d '()' | grep -v '^_' | grep -v '^TRAP' | sort -u) \
+                $(grep -oE '^alias [^=]+' "$HOME/.zshrc" 2>/dev/null | cut -d' ' -f2- | sort -u); do
+  case "$yomu_cmd" in *[!A-Za-z0-9_-]*)
+    # 含中文等非 ASCII 名同样生成；仅排除含引号/斜杠的危险名
+    case "$yomu_cmd" in *"'"*|*/*|*' '*|'') continue ;; esac ;;
+  esac
+  [ "$yomu_cmd" = "aider" ] && continue
+  {
+    printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash'
+    printf '%s\n' '# Yōmu 中文命令脚本兜底（非交互 shell 可调用，勿手改，安装器生成）'
+    printf '%s\n' 'export YOMU_TERMUX_BANNER_SHOWN=1'
+    printf "exec zsh -ic '%s \"\$@\"' zsh \"\$@\"\n" "$yomu_cmd"
+  } > "$HOME/.local/bin/$yomu_cmd"
+  chmod +x "$HOME/.local/bin/$yomu_cmd"
+  yomu_bin_count=$((yomu_bin_count + 1))
+done
+ok_msg "中文命令脚本兜底已生成：~/.local/bin 共 $yomu_bin_count 个 wrapper（非交互 shell 可调用）"
 mkdir -p "$HOME/.shortcuts"
 for shortcut in 刚需体检 刚需菜单 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置 完整备份 空间监控 故障自救; do
   cat > "$HOME/.shortcuts/$shortcut.sh" <<EOF_SHORTCUT
@@ -23604,12 +23700,26 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：细节拉满版 v8.3.1 主安装器（完整包含 v8.3.0，版本 8.3.1）
+- `yomu-termux-install.sh`：五项根治版 v8.3.2 主安装器（完整包含 v8.3.1，版本 8.3.2）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.3.2 五项根治版（真机五项反馈根治）
+- OTA 检测不到新版：manifest 请求加缓存穿透（随机参数+no-cache 头）与
+  GitHub API contents 兜底，OTA检查/更新显示源上版本与清单抓取时间/路径，
+  安装器下载同样缓存穿透，CDN 旧清单不再误报最新。
+- 守护小图带 File 路径与行号：cat 别名成 bat 所致，渲染改 _yomu_cat 绝对路径
+  绕开别名（zsh 别名解析期展开，command cat 仍变 bat；内部读文件全量同改），
+  绝不带文件头行号。
+- 运行时间假 0：/proc/uptime、uptime 命令、/proc/stat btime 多路解析，
+  全失败显示「未知」不许假 0。
+- 局域网误抓代理地址：私网优选 192.168>10>172.16/12 并排除
+  tun/proxy/vpn 虚拟接口。
+- 懒人一键非交互失效：中文命令全量注册 ~/.local/bin 可执行 wrapper，
+  exec zsh -c 也能调用；PATH 写入 .zshrc。
 
 ## v8.3.1 细节拉满版（字符终端细节上限，不走 X11）
 - 主视觉精修重绘：星云多层渐变与星点密度、星球光晕星环与云带、蝴蝶结蕾丝点
