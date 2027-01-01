@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.2 序言直达防卡死版（完整包含 v1-v9.1.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.3 仪式心跳版（完整包含 v1-v9.1.2）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.1.2"
+YOMU_VERSION="9.1.3"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -217,6 +217,13 @@ section() {
   ritual_stage_name="$title"
   yomu_stage "$title" "开始"
   ritual_guardian_idx=$((ritual_guardian_idx + 1))
+  # v9.1.3 转场平滑：先清单行心跳，再星轨渐入，绝不突兀覆盖/刷屏
+  printf '\r\033[K'
+  if ritual_enabled; then
+    printf "${purple}✦ · ⋆ 星轨流转 · 守护低语 ⋆ · ✦${reset}\r"
+    sleep 0.3
+    printf '\r\033[K'
+  fi
   printf "\n${purple}╭─ 🎀 %s${reset}\n" "$title"
   if command -v toilet >/dev/null 2>&1 && ritual_enabled; then
     toilet -f future --gay 'YOMU' 2>/dev/null | head -n 3 || true
@@ -261,16 +268,11 @@ run_with_ritual() {
           "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" "$elapsed" \
           "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
       fi
-    elif [ $((elapsed / 10)) -ne "$last_beat" ]; then
-      last_beat=$((elapsed / 10))
-      printf '✦ 心跳：%s 进行中，已等 %s 秒%s\n' "$label" "$elapsed" \
+    elif [ $((elapsed / 30)) -ne "$last_beat" ]; then
+      # v9.1.3：非 tty 稀疏记录（30 秒一行）；tty 走上方单行原地呼吸，绝不换行刷屏
+      last_beat=$((elapsed / 30))
+      printf '✦ 星轨呼吸：%s 进行中，已等 %s 秒%s\n' "$label" "$elapsed" \
         "$([ "$timeout_sec" -gt 0 ] && printf '（超时熔断 %s 秒）' "$timeout_sec")"
-    fi
-    # v9.0.2：可见心跳每 5 秒换行刷新（\r 动画在截图/回滚里看不见，曾被判完全不动）
-    if [ "$elapsed" -ge 5 ] && [ $((elapsed / 5)) -ne "$last_visible" ]; then
-      last_visible=$((elapsed / 5))
-      printf '\n✦ 心跳：%s 进行中 · 已用时 %s 秒%s · 阶段 %s%%（画面每 5 秒刷新，不是卡死）\n' \
-        "$label" "$elapsed" "$([ "$timeout_sec" -gt 0 ] && printf ' · 超时熔断 %s 秒' "$timeout_sec")" "$ritual_pct"
     fi
     frame=$((frame + 1))
     sleep 0.25
@@ -512,22 +514,29 @@ trap 'yomu_on_signal 130' INT
 trap 'yomu_on_signal 143' TERM
 trap 'yomu_cleanup' EXIT
 
-# v9.1.2 全阶段看门狗：独立后台进程每 8 秒可见心跳，覆盖序言/备份/选源/
-# 配置生成等一切静默阶段——任何一步真卡住，画面也绝不静止超过 8 秒，
-# 且心跳报出当前阶段名便于定位。主进程退出/中断时 cleanup 负责回收；
-# 看门狗自身每轮检查主进程存活，主进程没了自动退出不残留。
+# v9.1.3 全阶段看门狗：单行原地星轨呼吸（\r 刷新不换行），覆盖序言/备份/
+# 选源/配置生成一切静默阶段；旧版每 8 秒换行刷屏严重破坏仪式转场，已根治。
+# 非 tty 稀疏记录（每 8 轮约 64 秒一行）。主进程退出/中断 cleanup 回收。
 yomu_watchdog_start() {
   [ -n "${YOMU_NO_WATCHDOG:-}" ] && return 0
   local _main_pid="$$" _start="$ritual_start_epoch" _stage_file="$YOMU_STAGE_FILE"
   (
     trap - INT TERM EXIT
+    _wd_n=0
+    _wd_frames=("✦ 星轨呼吸" "◉ 巨眼守护" "🎀 蝴蝶结低语" "🪐 星球运转")
     while kill -0 "$_main_pid" 2>/dev/null; do
       sleep 8
       kill -0 "$_main_pid" 2>/dev/null || break
+      _wd_n=$((_wd_n + 1))
       _wd_stage="$(timeout 1 tail -n 1 "$_stage_file" 2>/dev/null | cut -d'|' -f2)"
-      printf '\n✦ 看门狗心跳：安装进行中 · 当前阶段「%s」· 已用时 %s 秒（每 8 秒刷新，不是卡死）\n' \
-        "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
+      if [ -t 1 ]; then
+        printf '\r\033[K%s · %s · 已用时 %s 秒' \
+          "${_wd_frames[$((_wd_n % 4))]}" "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
+      elif [ $((_wd_n % 8)) -eq 0 ]; then
+        printf '✦ 星轨呼吸：%s · 已用时 %s 秒\n' "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
+      fi
     done
+    [ -t 1 ] && printf '\r\033[K'
   ) &
   YOMU_WATCHDOG_PID=$!
 }
@@ -549,8 +558,8 @@ if [ -f "$HOME/.zshrc" ] && timeout 3 grep -q "神楽坂妖夢" "$HOME/.zshrc" 2
 fi
 
 section "第 1 步：备份当前配置（原地升级前）"
-printf "${cyan}✦ 心跳：正在备份配置（每 15 个文件刷新一次，备份后自动进入选源）${reset}\n"
-_yomu_backup_n=0
+printf "${cyan}✦ 守护低语：正在备份配置（增量跳过未变化文件，单行进度，备份后自动进入选源）${reset}\n"
+_yomu_backup_n=0; _yomu_backup_skip=0; _yomu_backup_files=()
 mkdir -p "$backup_dir" "$config_dir" "$plugin_dir" "$HOME/.termux" "$HOME/.config/fastfetch"
 for file in \
   "$HOME/.zshrc" \
@@ -617,15 +626,41 @@ for file in \
   "$HOME/.shortcuts/完整备份.sh" \
   "$HOME/.shortcuts/空间监控.sh" \
   "$HOME/.shortcuts/故障自救.sh"; do
-  if [ -e "$file" ]; then
-    relative_path="${file#$HOME/}"
-    mkdir -p "$backup_dir/$(dirname "$relative_path")"
+  [ -e "$file" ] && _yomu_backup_files+=("$file")
+done
+_yomu_backup_total=${#_yomu_backup_files[@]}
+# v9.1.3 增量备份：与上一份备份比大小+修改时间，未变化硬链接/跳过复制
+_yomu_prev_backup=""
+for _d in $(ls -dt "$HOME"/.yomu-termux-backup-* 2>/dev/null); do
+  [ "$_d" != "$backup_dir" ] && { _yomu_prev_backup="$_d"; break; }
+done
+for file in "${_yomu_backup_files[@]}"; do
+  relative_path="${file#$HOME/}"
+  mkdir -p "$backup_dir/$(dirname "$relative_path")"
+  _yomu_prev_file="${_yomu_prev_backup:+$_yomu_prev_backup/$relative_path}"
+  if [ -n "$_yomu_prev_file" ] && [ -f "$_yomu_prev_file" ] && [ -f "$file" ] \
+     && [ "$(stat -c '%s %Y' "$file" 2>/dev/null)" = "$(stat -c '%s %Y' "$_yomu_prev_file" 2>/dev/null)" ]; then
+    timeout 15 cp -al "$_yomu_prev_file" "$backup_dir/$relative_path" 2>/dev/null \
+      || timeout 15 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null \
+      || warn_msg "备份跳过（超时/失败，不阻塞）：$relative_path"
+    _yomu_backup_skip=$((_yomu_backup_skip + 1))
+  else
     timeout 15 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null || warn_msg "备份跳过（超时/失败，不阻塞）：$relative_path"
-    _yomu_backup_n=$((_yomu_backup_n + 1))
-    if [ $((_yomu_backup_n % 15)) -eq 0 ]; then printf '✦ 心跳：配置备份进行中，已备份 %s 个文件\n' "$_yomu_backup_n"; fi
+  fi
+  _yomu_backup_n=$((_yomu_backup_n + 1))
+  if [ -t 1 ] && [ "$_yomu_backup_total" -gt 0 ]; then
+    _yomu_bar_n=$((_yomu_backup_n * 20 / _yomu_backup_total)); _yomu_bar=""
+    _i=0; while [ "$_i" -lt 20 ]; do
+      if [ "$_i" -lt "$_yomu_bar_n" ]; then _yomu_bar="${_yomu_bar}✦"; else _yomu_bar="${_yomu_bar}·"; fi
+      _i=$((_i + 1))
+    done
+    printf '\r\033[K🎀 守护低语：已备份 %s/%s [%s]（增量跳过 %s）' \
+      "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_bar" "$_yomu_backup_skip"
   fi
 done
-printf '✦ 心跳：配置备份完成（%s 个文件），清理旧备份后进入选源\n' "$_yomu_backup_n"
+[ -t 1 ] && printf '\r\033[K'
+printf '✦ 守护低语：配置备份完成（%s/%s 个文件，增量跳过 %s），清理旧备份后进入选源\n' \
+  "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_backup_skip"
 ok_msg "旧配置已备份到：$backup_dir"
 # v8.2 底层：权限最小化 + 日志轮转 + 备份轮转（空间紧，防日志/备份无限膨胀）
 chmod 700 "$config_dir" "$backup_dir" 2>/dev/null || true
@@ -25702,12 +25737,21 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.1.2 序言直达防卡死版主安装器（完整包含 v9.1.1，版本 9.1.2）
+- `yomu-termux-install.sh`：v9.1.3 仪式心跳版主安装器（完整包含 v9.1.2，版本 9.1.3）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.1.3 仪式心跳版（单行呼吸 · 转场平滑 · 增量备份）
+- 真机反馈：看门狗每 8 秒换行刷屏严重影响仪式感、转场突兀。根治：
+  看门狗与长命令心跳改单行原地星轨呼吸/守护低语（\r 刷新不换行），
+  非 tty 稀疏记录；阶段转场先清心跳行再星轨渐入，平滑衔接。
+- 备份统计总数显示 n/总数进度条，与上一份备份比大小+修改时间，
+  未变化文件增量硬链接/跳过复制。超时熔断/阶段状态/失败隔离/续跑保留。
+- Single-line breathing heartbeat (no newline spam), smooth stage
+  transitions, incremental backup with n/total progress bar.
 
 ## v9.1.2 序言直达防卡死版（不读键 · 全阶段看门狗）
 - 真机 v9.1.1 剩余储存已修复（15.3GB）但序言后仍卡住不动。深挖序言后

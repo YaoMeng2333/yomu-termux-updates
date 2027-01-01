@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.1.2 序言直达防卡死版 / Preface-To-Step-1 Anti-Freeze · Latest
+## v9.1.3 仪式心跳版 / Ritual Heartbeat · Latest
+
+看门狗刷屏毁仪式感根治：心跳单行原地星轨呼吸不换行、转场平滑渐入、备份 n/总数进度条+增量跳过未变化文件，防卡死保留。Single-line breathing heartbeat, smooth transitions, incremental backup with progress bar.
+
+## v9.1.2 序言直达防卡死版 / Preface-To-Step-1 Anti-Freeze
 
 真机 v9.1.1 储存已修复但序言后仍卡住：默认关闭开场读键等待，动画纯定时播放（仅 YOMU_RITUAL_KEY_SKIP=1 才读键且硬截止），序言后 1 秒内必进第 1 步；全阶段看门狗每 8 秒可见心跳报当前阶段。No key-read wait by default; step 1 within 1s after preface; 8s watchdog heartbeat across every stage.
 
