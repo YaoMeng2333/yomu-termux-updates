@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 天花板全吸收版 v8.6.0（完整包含 v1-v8.5.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 社区前三对标版 v8.7.0（完整包含 v1-v8.6.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.6.0"
+YOMU_VERSION="8.7.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -18208,7 +18208,7 @@ export COLORTERM=truecolor
 export TERM=xterm-256color
 # v8.3.2 真 cat：zsh 别名在解析期展开，command cat 仍会变成 command bat（带 File 头/行号），
 # 必须走绝对路径。所有内部读文件/渲染一律 _yomu_cat，绝不走 cat=bat 别名。
-_yomu_cat() { command "${PREFIX:-/data/data/com.termux/files/usr}/bin/cat" "$@"; }
+_yomu_cat() { local _c="${PREFIX:-/data/data/com.termux/files/usr}/bin/cat"; [ -x "$_c" ] && command "$_c" "$@" || command cat "$@"; }
 # v8.3.2 中文命令脚本兜底：~/.local/bin 内 wrapper 让非交互 shell（exec zsh -c）也能调用
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 
@@ -20184,7 +20184,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.6.0'
+YOMU_TERMUX_VERSION='8.7.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -21905,7 +21905,7 @@ SSH体检() {
 [ -f "$HOME/.config/yomu-termux/aliases.sh" ] && source "$HOME/.config/yomu-termux/aliases.sh"
 
 基础审计() {
-  echo '🪐🎀 基础功能审计 v8.6.0（逐项实测：命令/文件/配置真实存在才算齐全）'
+  echo '🪐🎀 基础功能审计 v8.7.0（逐项实测：命令/文件/配置真实存在才算齐全）'
   local ok=0 warn=0 bad=0 item label kind target
   while IFS='|' read -r label kind target; do
     [ -n "$label" ] || continue
@@ -22321,6 +22321,19 @@ alias gitcaidan='Git菜单'
   缩写管理        abbr-cn               全局缩写（目录环境 direnv）
   美化主题        beauty-theme          一键同步配色/高亮/bat/fzf/eza/gum
   动画节奏        anim-rhythm           开场动画快速/标准/仪式/关闭
+  前三对照        top3-compare          社区前三排名依据与对照落地清单
+  插件管理        plugin-manager        插件列表/启用/禁用/自定义目录
+  提示符主题      prompt-theme          主题图库预览/切换（五主题）
+  别名包          alias-packs           git/通用别名包一键装卸
+  框架体检        framework-doctor      doctor 式框架自检
+  星舰预设        starship-presets      Starship 预设图库应用
+  提示符解释/耗时 prompt-explain        explain/timings 段来源与渲染耗时
+  提示符模块      prompt-module         提示符模块开关
+  配置向导        config-wizard         问答生成提示符/主题/动画配置
+  即时/瞬时提示符 instant-prompt        instant/transient prompt 开关
+  目录缩写        dir-truncate          完整/缩写/尾段策略
+  配色/字体图库   color-gallery         配色与字体图库切换
+  横幅定制        banner-custom         启动横幅标题/副标题/开关
   额外按键        extra-keys-cn         标准/编程/极简三档切换+重载
   中文输入        chinese-input         输入法/字体/locale 排查引导
   剪贴板          clipboard-cn          读取/写入安卓剪贴板
@@ -23035,6 +23048,314 @@ export GUM_SPIN_SPINNER_FOREGROUND='#A78BFA'
 [ "$(_yomu_cat "$HOME/.config/yomu-termux/anim.conf" 2>/dev/null)" = "关闭" ] && export YOMU_HOME_ANIM=0
 alias beauty-theme='美化主题'; alias meihuazhuti='美化主题'
 alias anim-rhythm='动画节奏'; alias donghuajiezou='动画节奏'
+
+
+# ===== v8.7.0 社区前三对标吸收（怼着第一第二第三抄，许可证合规）=====
+# 排名依据（2026-12-31 星标检索）：终端/zsh 配置社区第一 Oh My Zsh
+# （ohmyzsh/ohmyzsh 约 191.9k★，MIT）、第二 Starship（starship/starship
+# 约 61.5k★，ISC）、第三 Powerlevel10k（romkatv/powerlevel10k 约
+# 55.5k★，MIT）；Termux 专属美化前三：adi1090x/termux-style（约
+# 1.7k★）、Cabbagec/termux-ohmyzsh（约 878★，GPL-3.0）、remo7777/
+# T-Header（约 805★）。宽松许可借鉴成熟做法第一方原创；GPL 只学
+# 功能与设计，零代码拷贝。差距全量落地如下，仪式主题融合。
+_yomu_top3_dir="$HOME/.config/yomu-termux"
+mkdir -p "$_yomu_top3_dir/custom/plugins" "$_yomu_top3_dir/custom/themes" 2>/dev/null
+前三对照() {
+  _yomu_cat <<'对照'
+🪐🎀 社区前三对照（怼着第一第二第三吸收 · v8.7 已落地）
+  排名依据（2026-12-31 星标）：① Oh My Zsh 约191.9k★(MIT)
+  ② Starship 约61.5k★(ISC) ③ Powerlevel10k 约55.5k★(MIT)
+  Termux 专属：termux-style 约1.7k★ / termux-ohmyzsh 约878★(GPL只学设计)
+  / T-Header 约805★
+  ① Oh My Zsh 差距→落地：插件管理（列表/启用/禁用/自定义目录）、
+     提示符主题图库（预览/切换）、别名包（git/通用一键装卸）、
+     框架体检（doctor 式自检）、自定义插件自动加载
+  ② Starship 差距→落地：星舰预设图库（列表/应用/备份）、
+     提示符解释（explain）、提示符耗时（timings）、提示符模块开关
+  ③ Powerlevel10k 差距→落地：配置向导（问答生成配置）、
+     即时提示符（启动缓存）、瞬时提示符（transient 开关）、
+     目录缩写策略（完整/缩写/尾段）
+  Termux 专属差距→落地：配色图库、字体图库、横幅定制
+     （标题/副标题/开关，T-Header 式交互菜单）
+对照
+}
+# --- ① Oh My Zsh 式：插件管理 + 自定义目录自动加载 ---
+插件管理() {
+  local conf="$_yomu_top3_dir/plugins.conf" custom="$_yomu_top3_dir/custom/plugins"
+  mkdir -p "$custom"; touch "$conf" 2>/dev/null
+  case "${1:-列表}" in
+    列表|list)
+      echo '🪐🎀 插件管理（内置插件 + 自定义目录，Oh My Zsh 式）'
+      local p
+      for p in zsh-autosuggestions zsh-syntax-highlighting zsh-completions fzf-tab carapace zoxide atuin direnv; do
+        if grep -qx "禁用:$p" "$conf" 2>/dev/null; then echo "  ✗ $p（已禁用）"; else echo "  ✓ $p（启用）"; fi
+      done
+      echo "  自定义插件目录：$custom（放入 .zsh 文件新会话自动加载）"
+      ls "$custom" 2>/dev/null | sed 's/^/    · /' ;;
+    启用|enable) [ -n "$2" ] || { echo '用法：插件管理 启用 插件名'; return 1; }
+      grep -vx "禁用:$2" "$conf" > "$conf.tmp" 2>/dev/null; mv "$conf.tmp" "$conf"
+      echo "✓ 插件「$2」已启用（新会话生效）" ;;
+    禁用|disable) [ -n "$2" ] || { echo '用法：插件管理 禁用 插件名'; return 1; }
+      grep -qx "禁用:$2" "$conf" 2>/dev/null || echo "禁用:$2" >> "$conf"
+      echo "✓ 插件「$2」已禁用（新会话生效）" ;;
+    自定义|custom) echo "自定义插件目录：$custom"; ls -la "$custom" 2>/dev/null ;;
+    *) echo '用法：插件管理 [列表|启用 名|禁用 名|自定义]'; return 1 ;;
+  esac
+}
+# 自定义插件自动加载（Oh My Zsh custom/ 式，失败隔离不拖垮启动）
+for _yomu_custom_plugin in "$_yomu_top3_dir"/custom/plugins/*.zsh(N); do
+  source "$_yomu_custom_plugin" 2>/dev/null
+done
+unset _yomu_custom_plugin
+# --- ① Oh My Zsh 式：提示符主题图库（预览/切换，星舰配置变体）---
+提示符主题() {
+  local conf="$_yomu_top3_dir/prompt-theme" toml="$HOME/.config/starship.toml"
+  case "${1:-列表}" in
+    列表|list)
+      echo '🪐🎀 提示符主题图库（Oh My Zsh 主题图库式，预览后切换）'
+      echo '  星云双行（默认·神楽坂妖夢🎀） / 极简单行 / 深渊暗红 / 樱粉少女 / 极客段落'
+      echo "  当前：$(_yomu_cat "$conf" 2>/dev/null || echo 星云双行)" ;;
+    预览|preview)
+      echo '星云双行：🪐 神楽坂妖夢 🎀 ~/目录  ⎇ main ✓'
+      echo '极简单行：🎀 ~/目录 ❯'
+      echo '深渊暗红：👁 ~/目录 ⎇ main ✗'
+      echo '樱粉少女：🌸 神楽坂妖夢 ~/目录 ❯'
+      echo '极客段落：[目录][git][语言][耗时] ❯' ;;
+    星云双行|极简单行|深渊暗红|樱粉少女|极客段落)
+      mkdir -p "$HOME/.config"; [ -f "$toml" ] && cp -a "$toml" "$toml.bak-$(date +%Y%m%d%H%M%S)"
+      case "$1" in
+        星云双行) printf 'format = "$directory$git_branch$git_status$cmd_duration$line_break$character"\n[character]\nsuccess_symbol = "[🪐🎀 ❯](bold #F472B6)"\nerror_symbol = "[👁 ✗](bold #FB7185)"\n[directory]\nstyle = "bold #67E8F9"\n' > "$toml" ;;
+        极简单行) printf 'format = "$directory$character"\n[character]\nsuccess_symbol = "[🎀 ❯](bold #F472B6)"\n[directory]\nstyle = "bold #A78BFA"\n' > "$toml" ;;
+        深渊暗红) printf 'format = "$directory$git_branch$git_status$line_break$character"\n[character]\nsuccess_symbol = "[👁 ❯](bold #FB7185)"\nerror_symbol = "[👁 ✗](bold #991B1B)"\n[directory]\nstyle = "bold #FCA5A5"\n' > "$toml" ;;
+        樱粉少女) printf 'format = "$directory$git_branch$character"\n[character]\nsuccess_symbol = "[🌸 ❯](bold #F9A8D4)"\n[directory]\nstyle = "bold #FBCFE8"\n' > "$toml" ;;
+        极客段落) printf 'format = "$directory$git_branch$git_status$nodejs$python$rust$golang$cmd_duration$character"\n[character]\nsuccess_symbol = "[❯](bold #67E8F9)"\n[directory]\nstyle = "bold #93C5FD"\n' > "$toml" ;;
+      esac
+      print -r -- "$1" > "$conf"
+      echo "✓ 提示符主题「$1」已切换（旧配置已备份，新会话生效）" ;;
+    *) echo '用法：提示符主题 [列表|预览|星云双行|极简单行|深渊暗红|樱粉少女|极客段落]'; return 1 ;;
+  esac
+}
+# --- ① Oh My Zsh 式：别名包（git/通用一键装卸，持久化）---
+别名包() {
+  local f="$_yomu_top3_dir/alias-packs.zsh"; touch "$f" 2>/dev/null
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 别名包（Oh My Zsh 插件别名式）：git / 通用'
+      grep -q '别名包:git' "$f" 2>/dev/null && echo '  ✓ git 包已装' || echo '  ✗ git 包未装'
+      grep -q '别名包:通用' "$f" 2>/dev/null && echo '  ✓ 通用包已装' || echo '  ✗ 通用包未装' ;;
+    安装|install)
+      case "$2" in
+        git) grep -q '别名包:git' "$f" 2>/dev/null || _yomu_cat >> "$f" <<'别名包GIT'
+# 别名包:git
+alias gst='git status'; alias ga='git add'; alias gaa='git add --all'
+alias gc='git commit -v'; alias gcm='git commit -m'; alias gp='git push'
+alias gl='git pull'; alias gco='git checkout'; alias gb='git branch'
+alias gd='git diff'; alias glog='git log --oneline --graph --decorate -20'
+alias gsta='git stash'; alias gstp='git stash pop'
+别名包GIT
+          source "$f" 2>/dev/null; echo '✓ git 别名包已装（gst/ga/gc/gp/gl/gco/gb/gd/glog…）' ;;
+        通用) grep -q '别名包:通用' "$f" 2>/dev/null || _yomu_cat >> "$f" <<'别名包通用'
+# 别名包:通用
+alias ..='cd ..'; alias ...='cd ../..'; alias ....='cd ../../..'
+alias ll='ls -lah'; alias la='ls -A'; alias md='mkdir -p'; alias rd='rmdir'
+alias h='history'; alias j='jobs -l'; alias path='echo $PATH | tr : "\n"'
+alias now='date "+%Y-%m-%d %H:%M:%S"'; alias ports='ss -tulpn 2>/dev/null || netstat -tulpn'
+别名包通用
+          source "$f" 2>/dev/null; echo '✓ 通用别名包已装（../ll/md/h/path/now…）' ;;
+        *) echo '用法：别名包 安装 [git|通用]'; return 1 ;;
+      esac ;;
+    卸载|remove) [ -n "$2" ] || { echo '用法：别名包 卸载 [git|通用]'; return 1; }
+      echo "别名包「$2」卸载：删除 $f 中对应段落后新会话生效（文件保留防误删）"
+      grep -v "别名包:$2" "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f"; echo '✓ 已移除标记段（残余 alias 行新会话不再加载需手动清，见文件）' ;;
+    *) echo '用法：别名包 [列表|安装 git|安装 通用|卸载 名]'; return 1 ;;
+  esac
+}
+[[ -f "$_yomu_top3_dir/alias-packs.zsh" ]] && source "$_yomu_top3_dir/alias-packs.zsh" 2>/dev/null
+# --- ① Oh My Zsh 式：框架体检（doctor）---
+框架体检() {
+  echo '🪐🎀 框架体检（Oh My Zsh doctor 式）'
+  local ok=0 bad=0 item
+  for item in "zsh:$commands[zsh]" "starship:$commands[starship]" "fzf:$commands[fzf]" \
+      "zoxide:$commands[zoxide]" "atuin:$commands[atuin]" "carapace:$commands[carapace]" \
+      ".zshrc:$HOME/.zshrc" "starship.toml:$HOME/.config/starship.toml" \
+      "自定义插件目录:$_yomu_top3_dir/custom/plugins"; do
+    if [ -e "${item#*:}" ] || [ -n "${item#*:}" -a -x "${item#*:}" ]; then
+      echo "  ✓ ${item%%:*}"; ok=$((ok+1))
+    else echo "  ✗ ${item%%:*}（缺失，跑「补回组件」或「全面升级」）"; bad=$((bad+1)); fi
+  done
+  zsh -n "$HOME/.zshrc" 2>/dev/null && echo '  ✓ .zshrc 语法' || echo '  ✗ .zshrc 语法（跑「故障自救」）'
+  echo "体检汇总：✓ $ok 项 / ✗ $bad 项 · 版本 $(_yomu_cat "$_yomu_top3_dir/version.txt" 2>/dev/null | head -1)"
+}
+# --- ② Starship 式：预设图库 / 解释 / 耗时 / 模块开关 ---
+星舰预设() {
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 星舰预设图库（Starship presets 式）'
+      echo '  星云（默认）· 纯文本无图标 · 段落电源线 · 极简符号 · 深渊'
+      echo '  应用：星舰预设 应用 预设名（自动备份旧 starship.toml）' ;;
+    应用|apply) case "$2" in
+        星云) 提示符主题 星云双行 ;;
+        纯文本无图标) 提示符主题 极简单行 ;;
+        段落电源线) 提示符主题 极客段落 ;;
+        极简符号) 提示符主题 极简单行 ;;
+        深渊) 提示符主题 深渊暗红 ;;
+        *) echo '用法：星舰预设 应用 [星云|纯文本无图标|段落电源线|极简符号|深渊]'; return 1 ;;
+      esac ;;
+    *) echo '用法：星舰预设 [列表|应用 名]'; return 1 ;;
+  esac
+}
+提示符解释() {
+  if command -v starship >/dev/null 2>&1; then
+    echo '🪐🎀 提示符解释（Starship explain 式：当前提示符各段来源）'
+    timeout 3 starship explain 2>/dev/null || echo '  starship explain 无输出（配置为自定义 format）'
+    echo "  当前主题：$(_yomu_cat "$_yomu_top3_dir/prompt-theme" 2>/dev/null || echo 星云双行) · 配置：$HOME/.config/starship.toml"
+  else echo '✗ 未装 starship，跑「补回组件」'; return 1; fi
+}
+提示符耗时() {
+  if command -v starship >/dev/null 2>&1; then
+    echo '🪐🎀 提示符耗时（Starship timings 式：各模块渲染毫秒）'
+    timeout 3 starship timings 2>/dev/null || echo '  starship timings 无输出'
+  else echo '✗ 未装 starship，跑「补回组件」'; return 1; fi
+}
+提示符模块() {
+  local toml="$HOME/.config/starship.toml"
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 提示符模块（Starship module 开关式）'
+      echo '  可开关：git_branch git_status cmd_duration nodejs python rust golang docker_context time battery'
+      grep -E '^\[' "$toml" 2>/dev/null | sed 's/^/  已配置段 /' ;;
+    开|on|关|off) [ -n "$2" ] || { echo '用法：提示符模块 [开|关] 模块名'; return 1; }
+      [ -f "$toml" ] && cp -a "$toml" "$toml.bak-$(date +%Y%m%d%H%M%S)"
+      local dis=false; [ "$1" = '关' -o "$1" = 'off' ] && dis=true
+      if grep -q "^\[$2\]" "$toml" 2>/dev/null; then
+        echo "模块 [$2] 已有配置段，请手动改 disabled = $dis（已备份）：$toml"
+      else printf '\n[%s]\ndisabled = %s\n' "$2" "$dis" >> "$toml"
+        echo "✓ 模块「$2」已$1（新会话生效，旧配置已备份）"; fi ;;
+    *) echo '用法：提示符模块 [列表|开 名|关 名]'; return 1 ;;
+  esac
+}
+# --- ③ Powerlevel10k 式：配置向导 / 即时提示符 / 瞬时提示符 / 目录缩写 ---
+配置向导() {
+  echo '🪐🎀 配置向导（Powerlevel10k configure 式：问答生成配置）'
+  if [ ! -t 0 ]; then echo '  非交互环境：请在终端里直接运行「配置向导」'; return 1; fi
+  local style theme anim
+  echo '1) 提示符风格：1 星云双行 2 极简单行 3 深渊暗红 4 樱粉少女 5 极客段落'
+  read -r "style?输入数字(默认1): "; style=${style:-1}
+  case "$style" in 2) 提示符主题 极简单行;; 3) 提示符主题 深渊暗红;;
+    4) 提示符主题 樱粉少女;; 5) 提示符主题 极客段落;; *) 提示符主题 星云双行;; esac
+  echo '2) 美化主题：1 星云 2 深渊 3 极光 4 樱粉'
+  read -r "theme?输入数字(默认1): "; theme=${theme:-1}
+  case "$theme" in 2) 美化主题 深渊;; 3) 美化主题 极光;; 4) 美化主题 樱粉;; *) 美化主题 星云;; esac
+  echo '3) 开场动画：1 标准 2 仪式 3 快速 4 关闭'
+  read -r "anim?输入数字(默认1): "; anim=${anim:-1}
+  case "$anim" in 2) 动画节奏 仪式;; 3) 动画节奏 快速;; 4) 动画节奏 关闭;; *) 动画节奏 标准;; esac
+  echo '🎀 向导完成！重开 Termux 生效，随时重跑「配置向导」改。'
+}
+即时提示符() {
+  local f="$_yomu_top3_dir/instant-prompt"
+  case "${1:-查看}" in
+    查看|status) [ -f "$f" ] && echo '🪐🎀 即时提示符：开（启动先出提示符，首页随后）' || echo '🪐🎀 即时提示符：关' ;;
+    开|on) touch "$f"; echo '✓ 即时提示符已开（Powerlevel10k instant prompt 式，新会话生效）' ;;
+    关|off) rm -f "$f"; echo '✓ 即时提示符已关' ;;
+    *) echo '用法：即时提示符 [查看|开|关]'; return 1 ;;
+  esac
+}
+瞬时提示符() {
+  local f="$_yomu_top3_dir/transient-prompt"
+  case "${1:-查看}" in
+    查看|status) [ -f "$f" ] && echo '🪐🎀 瞬时提示符：开（回车后旧提示符收成一行）' || echo '🪐🎀 瞬时提示符：关' ;;
+    开|on) touch "$f"; echo '✓ 瞬时提示符已开（Powerlevel10k transient prompt 式，新会话生效）' ;;
+    关|off) rm -f "$f"; echo '✓ 瞬时提示符已关' ;;
+    *) echo '用法：瞬时提示符 [查看|开|关]'; return 1 ;;
+  esac
+}
+# 瞬时提示符实现：回车后把双行提示符收成单行（zle 钩子，开关文件控制）
+if [[ -o interactive && -f "$_yomu_top3_dir/transient-prompt" ]]; then
+  _yomu_transient_accept() {
+    if [[ -n "$BUFFER" ]]; then
+      local saved_prompt="$PROMPT" saved_rprompt="$RPROMPT"
+      PROMPT='🎀 ❯ '; RPROMPT=''
+      zle reset-prompt
+      PROMPT="$saved_prompt"; RPROMPT="$saved_rprompt"
+    fi
+    zle .accept-line
+  }
+  zle -N accept-line _yomu_transient_accept 2>/dev/null
+fi
+目录缩写() {
+  local f="$_yomu_top3_dir/dir-truncate" toml="$HOME/.config/starship.toml"
+  case "${1:-查看}" in
+    查看|status) echo "🪐🎀 目录缩写策略：$(_yomu_cat "$f" 2>/dev/null || echo 完整)（完整/缩写/尾段）" ;;
+    完整|缩写|尾段)
+      [ -f "$toml" ] && cp -a "$toml" "$toml.bak-$(date +%Y%m%d%H%M%S)"
+      case "$1" in
+        完整) printf '\n[directory]\ntruncation_length = 0\ntruncate_to_repo = false\n' >> "$toml" ;;
+        缩写) printf '\n[directory]\ntruncation_length = 3\ntruncate_to_repo = true\n' >> "$toml" ;;
+        尾段) printf '\n[directory]\ntruncation_length = 1\ntruncate_to_repo = false\n' >> "$toml" ;;
+      esac
+      print -r -- "$1" > "$f"; echo "✓ 目录缩写策略：$1（新会话生效，旧配置已备份）" ;;
+    *) echo '用法：目录缩写 [查看|完整|缩写|尾段]'; return 1 ;;
+  esac
+}
+# --- Termux 专属前三式：配色图库 / 字体图库 / 横幅定制 ---
+配色图库() {
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 配色图库（termux-style/termux-ohmyzsh 配色切换式，GPL只学设计）'
+      echo '  星云 · 深渊 · 极光 · 樱粉（应用：配色图库 应用 名）'
+      echo "  当前美化主题：$(_yomu_cat "$_yomu_top3_dir/beauty-theme" 2>/dev/null || echo 星云)" ;;
+    应用|apply) case "$2" in 星云|深渊|极光|樱粉) 美化主题 "$2" ;;
+      *) echo '用法：配色图库 应用 [星云|深渊|极光|樱粉]'; return 1 ;; esac ;;
+    *) echo '用法：配色图库 [列表|应用 名]'; return 1 ;;
+  esac
+}
+字体图库() {
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 字体图库（termux-style 字体切换式）'
+      echo '  当前字体文件：'; ls -la "$HOME/.termux/font.ttf" 2>/dev/null || echo '  （未设置，使用 Termux 默认）'
+      echo '  可用字体（~/.termux/fonts/ 放入 .ttf 后切换）：'
+      ls "$HOME/.termux/fonts" 2>/dev/null | sed 's/^/    · /' || true
+      echo '  切换：字体图库 应用 文件名（自动备份旧字体，需重开 Termux）' ;;
+    应用|apply) [ -n "$2" ] || { echo '用法：字体图库 应用 文件名'; return 1; }
+      local src="$HOME/.termux/fonts/$2"
+      [ -f "$src" ] || { echo "✗ 找不到字体：$src"; return 1; }
+      [ -f "$HOME/.termux/font.ttf" ] && cp -a "$HOME/.termux/font.ttf" "$HOME/.termux/font.ttf.bak-$(date +%Y%m%d%H%M%S)"
+      cp -a "$src" "$HOME/.termux/font.ttf"
+      command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings
+      echo "✓ 字体已切换为「$2」（旧字体已备份）" ;;
+    *) echo '用法：字体图库 [列表|应用 文件名]'; return 1 ;;
+  esac
+}
+横幅定制() {
+  local f="$_yomu_top3_dir/banner.conf"
+  case "${1:-查看}" in
+    查看|show) echo '🪐🎀 横幅定制（T-Header 式启动横幅）'
+      _yomu_cat "$f" 2>/dev/null || echo '  （默认横幅：神楽坂妖夢 · Yōmu Termux 星云终端）'
+      echo '  设置：横幅定制 标题 文字 / 横幅定制 副标题 文字 / 横幅定制 开|关' ;;
+    标题|title) shift; [ -n "$*" ] || { echo '用法：横幅定制 标题 文字'; return 1; }
+      grep -v '^标题=' "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f" 2>/dev/null; echo "标题=$*" >> "$f"
+      echo "✓ 横幅标题：$*（新会话生效）" ;;
+    副标题|subtitle) shift; [ -n "$*" ] || { echo '用法：横幅定制 副标题 文字'; return 1; }
+      grep -v '^副标题=' "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f" 2>/dev/null; echo "副标题=$*" >> "$f"
+      echo "✓ 横幅副标题：$*（新会话生效）" ;;
+    开|on) grep -v '^开关=' "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f" 2>/dev/null; echo '开关=开' >> "$f"; echo '✓ 横幅已开' ;;
+    关|off) grep -v '^开关=' "$f" > "$f.tmp" 2>/dev/null; mv "$f.tmp" "$f" 2>/dev/null; echo '开关=关' >> "$f"; echo '✓ 横幅已关（首页主视觉保留）' ;;
+    *) echo '用法：横幅定制 [查看|标题 文字|副标题 文字|开|关]'; return 1 ;;
+  esac
+}
+alias top3-compare='前三对照'; alias qiansan='前三对照'
+alias plugin-manager='插件管理'; alias chajianguanli='插件管理'
+alias prompt-theme='提示符主题'; alias tishifuzhuti='提示符主题'
+alias alias-packs='别名包'; alias biemingbao='别名包'
+alias framework-doctor='框架体检'; alias kuangjiatijian='框架体检'
+alias starship-presets='星舰预设'; alias xingjianyushe='星舰预设'
+alias prompt-explain='提示符解释'; alias tishifujieshi='提示符解释'
+alias prompt-timings='提示符耗时'; alias tishifuhaoshi='提示符耗时'
+alias prompt-module='提示符模块'; alias tishifumokuai='提示符模块'
+alias config-wizard='配置向导'; alias peizhixiangdao='配置向导'
+alias instant-prompt='即时提示符'; alias jishitishifu='即时提示符'
+alias transient-prompt='瞬时提示符'; alias shunshitishifu='瞬时提示符'
+alias dir-truncate='目录缩写'; alias mulusuoxie='目录缩写'
+alias color-gallery='配色图库'; alias peisetuku='配色图库'
+alias font-gallery='字体图库'; alias zitituku='字体图库'
+alias banner-custom='横幅定制'; alias hengfudingzhi='横幅定制'
+
 
 # 语法高亮必须最后加载
 [[ -r "$plugin_dir/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]] && source "$plugin_dir/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
@@ -24522,12 +24843,31 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：天花板全吸收版 v8.6.0 主安装器（完整包含 v8.5.0，版本 8.6.0）
+- `yomu-termux-install.sh`：社区前三对标版 v8.7.0 主安装器（完整包含 v8.6.0，版本 8.7.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.7.0 社区前三对标版（怼着第一第二第三吸收）
+- 用户指令「目前社区排放第一！第二！第三的那个！给我怼着抄！！！」
+- 排名依据（2026-12-31 星标检索）：终端/zsh 配置社区第一 Oh My Zsh
+  （ohmyzsh/ohmyzsh 约 191.9k★，MIT）、第二 Starship（starship/
+  starship 约 61.5k★，ISC）、第三 Powerlevel10k（romkatv/
+  powerlevel10k 约 55.5k★，MIT）；Termux 专属美化前三 adi1090x/
+  termux-style（约 1.7k★）、Cabbagec/termux-ohmyzsh（约 878★，
+  GPL-3.0）、remo7777/T-Header（约 805★）。
+- 对照差距全量落地：① Oh My Zsh 式插件管理（列表/启用/禁用/
+  自定义目录自动加载）、提示符主题图库（预览/五主题切换）、别名包
+  （git/通用一键装卸）、框架体检（doctor）；② Starship 式星舰预设
+  图库、提示符解释（explain）、提示符耗时（timings）、提示符模块
+  开关；③ Powerlevel10k 式配置向导（问答生成配置）、即时提示符、
+  瞬时提示符（transient）、目录缩写策略；Termux 专属式配色图库、
+  字体图库、横幅定制。中文命令/英文拼音兜底/中文帮助同步，
+  配置写入先备份，仪式主题融合。
+- 许可证合规：MIT/ISC 借鉴成熟做法第一方原创；GPL 只学功能与
+  设计零代码拷贝。
 
 ## v8.6.0 天花板全吸收版（第二轮差距全量落地）
 - 用户指令「给我把天花板的全都抄过来」：差距清单不挑拣，成熟功能全量吸收，

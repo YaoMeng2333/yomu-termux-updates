@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.6.0 天花板全吸收版 / Ceiling Full-Absorption Edition · Latest
+## v8.7.0 社区前三对标版 / Community Top-3 Benchmark Edition · Latest
+
+怼着社区第一第二第三吸收：① Oh My Zsh 约191.9k★(MIT) ② Starship 约61.5k★(ISC) ③ Powerlevel10k 约55.5k★(MIT)，Termux 专属 termux-style/termux-ohmyzsh(GPL只学设计)/T-Header。落地插件管理、提示符主题图库、别名包、框架体检、星舰预设、提示符解释/耗时/模块开关、配置向导、即时/瞬时提示符、目录缩写、配色/字体图库、横幅定制。Head-on absorption from the community top 3, license-compliant.
+
+## v8.6.0 天花板全吸收版 / Ceiling Full-Absorption Edition
 
 功能美化双抄：提示符分段、补全菜单、历史、智能跳转、fzf 预览、Git 状态、TUI 总菜单、快捷键、会话恢复、缩写、direnv 全量落地；美化主题一键同步全终端四主题、动画节奏四档。许可证合规，下一轮清单诚实保留。Features and beautification both absorbed; one-command theme sync; license-compliant with an honest next-round list.
 

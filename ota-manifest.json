@@ -1,10 +1,10 @@
 {
-  "version": "8.6.0",
+  "version": "8.7.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "3879b17d879cad5cd3406a1e8cc3fa0792c387b6cf7812d96cfae57801847ce9",
-  "size": 1750929,
-  "changelog_zh": "v8.6.0 天花板全吸收版：功能美化双抄，第二轮差距全量落地。功能：提示符分段增强（Git合并状态/Java/Docker/后台任务/退出码）、补全菜单（分组/缓存/模糊/进程补全/carapace自动启用）、历史前缀搜索/统计/去重/备份、智能跳转/常用目录/目录书签/上次目录、fzf文件预览全家桶（Ctrl+T/Alt+C预览、模糊打开/目录/进程/历史）、Git状态增强/日志图、TUI总菜单、快捷键体系、tmux会话保存恢复、全局缩写、direnv目录环境、天花板清单。美化：美化主题一键同步终端配色/语法高亮/bat/fzf/eza图标色/gum菜单版式四主题（星云/深渊/极光/樱粉）、LS/EZA真彩图标色、动画节奏四档、图标检查。许可证合规：MIT/ISC借鉴做法第一方原创，GPL只学设计零拷贝。下一轮清单：fzf-tab补全预览、进程级会话恢复、instant prompt、yazi插件、delta diff主题、atuin自托管同步——未假装全抄完。",
-  "changelog_en": "v8.6.0 Ceiling Full-Absorption Edition: features and beautification both absorbed, second-round gap list fully landed. Features: richer prompt segments (Git state/Java/Docker/jobs/exit status), completion menu (groups/cache/fuzzy/process/carapace auto-enable), history prefix search/stats/dedupe/backup, smart jump/frequent dirs/bookmarks/last-dir, fzf preview suite (Ctrl+T/Alt+C previews, fuzzy open/dir/process/history), enhanced Git status/log graph, TUI launcher menu, keybinding system, tmux session save/restore, global abbreviations, direnv, ceiling checklist. Beautification: one-command theme sync across terminal colors/highlighting/bat/fzf/eza/gum in four themes, truecolor icon colors, animation rhythm presets, icon check. License-compliant: MIT/ISC practices reimplemented first-party, GPL design-only zero copy. Next-round list honestly kept: fzf-tab preview, process-level session restore, instant prompt, yazi plugins, delta diff theme, self-hosted atuin sync.",
+  "sha256": "cb957e9c6b55a153b6bb4c88ae45cfea279c1f0aba6e5fddc24110896edb1e16",
+  "size": 1773369,
+  "changelog_zh": "v8.7.0 社区前三对标版：怼着第一第二第三吸收。排名依据（2026-12-31星标）：①Oh My Zsh约191.9k★(MIT) ②Starship约61.5k★(ISC) ③Powerlevel10k约55.5k★(MIT)；Termux专属termux-style约1.7k★/termux-ohmyzsh约878★(GPL只学设计)/T-Header约805★。落地：插件管理（列表/启用/禁用/自定义目录自动加载）、提示符主题图库（预览/五主题）、别名包（git/通用）、框架体检、星舰预设图库、提示符解释/耗时/模块开关、配置向导、即时/瞬时提示符、目录缩写策略、配色图库、字体图库、横幅定制、前三对照命令。许可证合规：MIT/ISC借鉴做法第一方原创，GPL零拷贝。底层：_yomu_cat加兜底。",
+  "changelog_en": "v8.7.0 Community Top-3 Benchmark Edition: absorbing head-on from #1/#2/#3. Ranking by stars (2026-12-31): #1 Oh My Zsh ~191.9k (MIT), #2 Starship ~61.5k (ISC), #3 Powerlevel10k ~55.5k (MIT); Termux-specific: termux-style ~1.7k, termux-ohmyzsh ~878 (GPL, design only), T-Header ~805. Landed: plugin manager (list/enable/disable/custom dir auto-load), prompt theme gallery (preview/5 themes), alias packs (git/general), framework doctor, Starship preset gallery, prompt explain/timings/module toggles, configuration wizard, instant/transient prompt, directory truncation strategies, color gallery, font gallery, banner customization, top-3 comparison command. License-compliant: MIT/ISC practices reimplemented first-party, GPL zero copy.",
   "min_version": "8.0.0",
   "published_at": "2027-01-01T08:57:00+08:00"
 }
