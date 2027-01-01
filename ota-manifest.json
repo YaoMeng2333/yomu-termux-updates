@@ -1,10 +1,10 @@
 {
-  "version": "8.4.2",
+  "version": "8.5.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "e0cafad49baee19d233530b191e2067f324f2e3f391b1a43af270acf7d97df8c",
-  "size": 1703302,
-  "changelog_zh": "v8.4.2 首页防卡死版：真机反馈 v8.4.0 重开后首页只有星轨边框、其余空白无提示符根治——模块同步渲染零超时，任一数据命令（getprop/ip/hostname/df/电池）挂起即整页卡死。修复：每模块子进程看门狗（单模块上限 800ms、系统卡 1000ms，超时杀进程树跳过并中文提示，其余模块继续）、整体 2 秒预算到点出提示符、home-modules.conf order 损坏/为空/含未知模块时校验回退默认顺序、全部关闭输出兜底行绝不空白、开场动画只从 tty 非阻塞读键、系统卡外部命令逐个 timeout 1、启动自检日志 ~/.config/yomu-termux/logs/home-startup.log（64KB 轮转）。线描/真彩双模式、首页模块化、非交互命令零回归。",
-  "changelog_en": "v8.4.2 Home Anti-Hang Edition: root-caused the blank home screen after restart on v8.4.0 (orbit border only, no prompt) — modules rendered synchronously with zero timeout, so any hanging data command (getprop/ip/hostname/df/battery) froze the whole page. Fixes: per-module subprocess watchdog (800ms cap, 1000ms for the system card; timeout kills the process tree, skips with a Chinese notice, other modules continue), overall 2-second budget guaranteeing the prompt, home-modules.conf order validation with default-order fallback, fallback line instead of a blank page, opening animation reads keys non-blocking from tty only, per-command timeout 1 in the system card, and a startup self-check log at ~/.config/yomu-termux/logs/home-startup.log (64KB rotation). Line-art/truecolor modes, modular home and non-interactive commands retained.",
+  "sha256": "a9cf3d109e9b4924390138eb1be4cf2efa1e02dc04916e26dd2447a2955711e3",
+  "size": 1724777,
+  "changelog_zh": "v8.5.0 基础审计版：对照社区 Termux 刚需清单逐项审计（存储/保活/备份/SSH/分享/孤儿/空间/自救/安全/源/字体配色/额外按键/中文输入/剪贴板/通知/Widget/Boot/tmux/包管理/文件/编辑器/Git/下载/解压/网络/进程/定时/环境变量/别名/历史/补全/高亮/提示符/首页/待机/OTA/失败清单/诊断），新增「基础审计」逐项实测齐全/待补/缺失。补齐：额外按键三档、中文输入排查、剪贴板读写、解压/压缩、包管理、环境变量持久化、别名管理、进程管理、定时任务增删启用、字体切换、配色四预设、Git菜单。天花板借鉴许可证合规：termux-ohmyzsh/oh-my-termux（GPL-3.0）只学功能设计零拷贝；Oh My Zsh/Powerlevel10k/Atuin/zoxide（MIT）、Starship（ISC）借鉴成熟做法第一方原创；extra-keys 按官方格式。陈旧版本号修正。",
+  "changelog_en": "v8.5.0 Basics Audit Edition: item-by-item audit against the community Termux essentials checklist (storage, keep-alive, backup, SSH, sharing, orphans, space, rescue, security, mirrors, fonts/colors, extra keys, Chinese input, clipboard, notifications, Widget/Boot, tmux, packages, files, editor, Git, downloads, archives, network, processes, cron, env vars, aliases, history, completion, highlighting, prompt, home, standby, OTA, failure list, diagnostics) with a new 基础审计 command that really tests each item. Filled gaps: extra-keys presets, Chinese-input troubleshooting, clipboard read/write, extract/compress, package manager, persistent env vars, alias manager, process manager, cron add/remove/enable, font switcher, four color presets, Git menu. License-compliant ceiling borrowing: termux-ohmyzsh/oh-my-termux (GPL-3.0) design-only, zero code copied; Oh My Zsh/Powerlevel10k/Atuin/zoxide (MIT) and Starship (ISC) practices reimplemented first-party; extra-keys per official format. Stale version string fixed.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T08:50:00+08:00"
+  "published_at": "2027-01-01T08:55:00+08:00"
 }

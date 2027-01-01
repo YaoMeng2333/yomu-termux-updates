@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.4.2 首页防卡死版 / Home Anti-Hang Edition · Latest
+## v8.5.0 基础审计版 / Basics Audit Edition · Latest
+
+对照社区刚需清单逐项审计，新增「基础审计」实测齐全/待补/缺失；补齐额外按键三档、中文输入排查、剪贴板读写、解压/压缩、包管理、环境变量、别名管理、进程管理、定时任务、字体切换、配色四预设、Git菜单。许可证合规借鉴天花板：GPL 项目只学设计零拷贝，MIT/ISC 借鉴做法第一方原创。Item-by-item essentials audit with a real 基础审计 self-test; filled gaps across extra keys, Chinese input, clipboard, archives, packages, env vars, aliases, processes, cron, fonts, colors and Git. License-compliant: GPL projects design-only, MIT/ISC practices reimplemented first-party.
+
+## v8.4.2 首页防卡死版 / Home Anti-Hang Edition
 
 真机反馈重开后首页只有星轨边框、其余空白无提示符根治：每模块子进程看门狗（单模块 800ms、系统卡 1000ms，超时跳过降级）、整体 2 秒预算出提示符、模块配置校验回退、绝不空白页、动画非阻塞读键、系统卡命令逐个超时、启动自检日志。Root-caused the blank home screen after restart: per-module watchdog (800ms/1000ms caps, timeout skips gracefully), overall 2-second prompt budget, config validation fallback, never a blank page, non-blocking animation keys, per-command timeouts, startup self-check log.
 
