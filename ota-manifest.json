@@ -1,10 +1,10 @@
 {
-  "version": "8.7.0",
+  "version": "8.8.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "cb957e9c6b55a153b6bb4c88ae45cfea279c1f0aba6e5fddc24110896edb1e16",
-  "size": 1773369,
-  "changelog_zh": "v8.7.0 社区前三对标版：怼着第一第二第三吸收。排名依据（2026-12-31星标）：①Oh My Zsh约191.9k★(MIT) ②Starship约61.5k★(ISC) ③Powerlevel10k约55.5k★(MIT)；Termux专属termux-style约1.7k★/termux-ohmyzsh约878★(GPL只学设计)/T-Header约805★。落地：插件管理（列表/启用/禁用/自定义目录自动加载）、提示符主题图库（预览/五主题）、别名包（git/通用）、框架体检、星舰预设图库、提示符解释/耗时/模块开关、配置向导、即时/瞬时提示符、目录缩写策略、配色图库、字体图库、横幅定制、前三对照命令。许可证合规：MIT/ISC借鉴做法第一方原创，GPL零拷贝。底层：_yomu_cat加兜底。",
-  "changelog_en": "v8.7.0 Community Top-3 Benchmark Edition: absorbing head-on from #1/#2/#3. Ranking by stars (2026-12-31): #1 Oh My Zsh ~191.9k (MIT), #2 Starship ~61.5k (ISC), #3 Powerlevel10k ~55.5k (MIT); Termux-specific: termux-style ~1.7k, termux-ohmyzsh ~878 (GPL, design only), T-Header ~805. Landed: plugin manager (list/enable/disable/custom dir auto-load), prompt theme gallery (preview/5 themes), alias packs (git/general), framework doctor, Starship preset gallery, prompt explain/timings/module toggles, configuration wizard, instant/transient prompt, directory truncation strategies, color gallery, font gallery, banner customization, top-3 comparison command. License-compliant: MIT/ISC practices reimplemented first-party, GPL zero copy.",
+  "sha256": "c0d99b4c4f628d13d0ef6d45136061f5fd5f2fb80998b12eb4b0b8b76542ef58",
+  "size": 1784092,
+  "changelog_zh": "v8.8.0 细节超越版：对标前三逐项超越一档。启动测速实测、懒加载管理、fzf-tab式补全预览、tmux会话进程保存恢复（进程只提示不自动执行）、git delta并排diff主题（未装诚实引导）、命令打错中文友好提示+相似建议、配置迁移检查、深度诊断、超越清单命令。跨版本直跳加固：老版本（v8.3.0/v8.4.0）直跳兼容、老配置格式保留不覆盖、安装中断检查点+幂等续跑、失败清单跨版本保留。许可证合规第一方原创。",
+  "changelog_en": "v8.8.0 Detail-Surpassing Edition: one notch beyond the top-3 benchmark per item. Startup benchmark, lazy-load manager, fzf-tab-style completion preview, tmux session/process save-restore (processes hinted, never auto-run), git delta side-by-side diff theme (honest install guidance when absent), Chinese friendly command-not-found with suggestions, config migration check, deep diagnose, surpass-list command. Cross-version jump hardening: old versions (v8.3.0/v8.4.0) jump directly, old config formats preserved, install checkpoint with idempotent resume, failure list retained across versions. License-compliant first-party implementation.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T08:57:00+08:00"
+  "published_at": "2027-01-01T09:05:00+08:00"
 }

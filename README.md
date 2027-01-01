@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.7.0 社区前三对标版 / Community Top-3 Benchmark Edition · Latest
+## v8.8.0 细节超越版 / Detail-Surpassing Edition · Latest
+
+对标前三逐项超越一档：启动测速、懒加载管理、fzf-tab 式补全预览、tmux 会话进程保存恢复、git delta 并排 diff 主题、命令打错中文友好提示、配置迁移检查、深度诊断。跨版本直跳加固：老版本直跳兼容、老配置保留、安装中断检查点幂等续跑、失败清单跨版本保留。One notch beyond the top-3 benchmark per item, with cross-version jump hardening for old installs.
+
+## v8.7.0 社区前三对标版 / Community Top-3 Benchmark Edition
 
 怼着社区第一第二第三吸收：① Oh My Zsh 约191.9k★(MIT) ② Starship 约61.5k★(ISC) ③ Powerlevel10k 约55.5k★(MIT)，Termux 专属 termux-style/termux-ohmyzsh(GPL只学设计)/T-Header。落地插件管理、提示符主题图库、别名包、框架体检、星舰预设、提示符解释/耗时/模块开关、配置向导、即时/瞬时提示符、目录缩写、配色/字体图库、横幅定制。Head-on absorption from the community top 3, license-compliant.
 

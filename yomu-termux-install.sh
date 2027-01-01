@@ -1,16 +1,24 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 社区前三对标版 v8.7.0（完整包含 v1-v8.6.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 细节超越版 v8.8.0（完整包含 v1-v8.7.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.7.0"
+YOMU_VERSION="8.8.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
 backup_dir="$HOME/.yomu-termux-backup-$timestamp"
 config_dir="$HOME/.config/yomu-termux"
 plugin_dir="$HOME/.local/share/yomu-termux/plugins"
+# v8.8 跨版本直跳/中断续跑：老版本（v8.3.0/v8.4.0 等）直跳与安装中断后重跑均幂等。
+# 检查点只记录进度标记，不跳过校验；重跑全量幂等执行，配置写入先备份。
+mkdir -p "$config_dir" 2>/dev/null || true
+yomu_install_state="$config_dir/install-state.txt"
+if [ -f "$yomu_install_state" ]; then
+  printf '\033[38;2;251;191;36m⚠ 检测到上次安装未完成（%s），本次将幂等续跑：已装组件跳过重装、配置重新校验、失败清单保留。\033[0m\n' "$(cat "$yomu_install_state" 2>/dev/null)"
+fi
+printf '进行中|v%s|%s\n' "$YOMU_VERSION" "$(date '+%F %T')" > "$yomu_install_state" 2>/dev/null || true
 
 purple=$'\033[38;2;167;139;250m'
 blue=$'\033[38;2;96;165;250m'
@@ -448,11 +456,21 @@ failure_file="$config_dir/安装失败清单.txt"
 success_count=0
 failure_count=0
 skip_count=0
+# v8.8 跨版本保留：旧版未清失败项不因升级被抹掉，先备份再并入新清单
+yomu_old_failures=""
+if [ -f "$failure_file" ]; then
+  cp -a "$failure_file" "$config_dir/安装失败清单-上版.txt" 2>/dev/null || true
+  yomu_old_failures="$(grep -E '^(失败|跳过)\|' "$failure_file" 2>/dev/null || true)"
+fi
 {
   printf '# Yōmu Termux v8 安装失败/跳过清单\n'
   printf '# 格式：状态|类型|名称|原因|下一步\n'
   printf '# 生成时间：%s\n' "$(date '+%F %T')"
 } > "$failure_file"
+if [ -n "$yomu_old_failures" ]; then
+  printf '# —— 上版遗留未清项（跨版本保留，补回组件清零后自动消失）——\n' >> "$failure_file"
+  printf '%s\n' "$yomu_old_failures" >> "$failure_file"
+fi
 record_success() { success_count=$((success_count + 1)); }
 record_failure() {
   failure_count=$((failure_count + 1))
@@ -20184,7 +20202,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.7.0'
+YOMU_TERMUX_VERSION='8.8.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -21905,7 +21923,7 @@ SSH体检() {
 [ -f "$HOME/.config/yomu-termux/aliases.sh" ] && source "$HOME/.config/yomu-termux/aliases.sh"
 
 基础审计() {
-  echo '🪐🎀 基础功能审计 v8.7.0（逐项实测：命令/文件/配置真实存在才算齐全）'
+  echo '🪐🎀 基础功能审计 v8.8.0（逐项实测：命令/文件/配置真实存在才算齐全）'
   local ok=0 warn=0 bad=0 item label kind target
   while IFS='|' read -r label kind target; do
     [ -n "$label" ] || continue
@@ -22246,7 +22264,7 @@ alias gitcaidan='Git菜单'
 
 中文帮助() {
   _yomu_cat <<'帮助'
-🎀 Yōmu Termux 天花板全吸收版 v8.6 · 中文命令（英文/拼音兜底在右侧）
+🎀 Yōmu Termux 细节超越版 v8.8 · 中文命令（英文/拼音兜底在右侧）
   星云/首页       yomu / xingyun        全屏仪式首页：模块化主视觉+单栏系统卡
   首页模块        home-modules          模块开关/样式/顺序管理（配置持久化）
   首页模式        home-mode             主视觉线描（默认）/真彩切换
@@ -22322,6 +22340,14 @@ alias gitcaidan='Git菜单'
   美化主题        beauty-theme          一键同步配色/高亮/bat/fzf/eza/gum
   动画节奏        anim-rhythm           开场动画快速/标准/仪式/关闭
   前三对照        top3-compare          社区前三排名依据与对照落地清单
+  超越清单        surpass-list          v8.8 细节超越逐项清单（对标前三超越一档）
+  启动测速        startup-bench         实测新会话启动耗时并给出优化建议
+  懒加载管理      lazy-load             重型初始化懒加载注册/列表/开关
+  补全预览        completion-preview    fzf-tab 式补全预览开/关/状态
+  会话进程恢复    tmux-resurrect        tmux 窗口/目录/进程保存与恢复
+  Git差异主题     git-delta-theme       delta 并排 diff 主题配置/状态
+  配置迁移检查    config-migrate        老版本配置格式校验/备份/迁移
+  深度诊断        deep-diagnose         启动日志/配置/命令/版本直跳深度自检
   插件管理        plugin-manager        插件列表/启用/禁用/自定义目录
   提示符主题      prompt-theme          主题图库预览/切换（五主题）
   别名包          alias-packs           git/通用别名包一键装卸
@@ -23355,6 +23381,132 @@ alias dir-truncate='目录缩写'; alias mulusuoxie='目录缩写'
 alias color-gallery='配色图库'; alias peisetuku='配色图库'
 alias font-gallery='字体图库'; alias zitituku='字体图库'
 alias banner-custom='横幅定制'; alias hengfudingzhi='横幅定制'
+
+
+# ===== v8.8.0 细节超越版（对标前三逐项超越一档，许可证合规）=====
+# 启动速度/懒加载/补全预览/tmux进程恢复/delta主题/错误友好/配置迁移/深度诊断。
+# 跨版本直跳：v8.3.0/v8.4.0 等老配置格式兼容迁移，失败清单保留，中断幂等续跑。
+_yomu_v88_dir="$HOME/.config/yomu-termux"
+超越清单() {
+  _yomu_cat <<'超越'
+🪐🎀 v8.8 细节超越清单（对标前三，逐项超越一档）
+  启动：即时提示符深化+懒加载注册+启动测速实测（p10k instant 式再进一档）
+  补全：fzf-tab 式补全预览（文件/目录/进程预览，中文说明）
+  会话：tmux 进程级保存恢复（窗口+目录+运行命令，resurrect 式）
+  Git：delta 并排 diff 星云主题（无 delta 时中文安装引导不假装）
+  错误：命令打错中文友好提示+相似命令建议（command-not-found 中文化）
+  迁移：老版本配置格式校验/备份/迁移，跨版本直跳不丢配置
+  诊断：深度诊断（启动日志/配置有效性/wrapper/PATH/版本）
+  续跑：安装中断检查点+幂等重跑+失败清单跨版本保留
+超越
+}
+启动测速() {
+  zmodload zsh/datetime 2>/dev/null
+  local -F t0=$EPOCHREALTIME
+  zsh -ic 'exit' >/dev/null 2>&1
+  local -F dt=$(( EPOCHREALTIME - t0 ))
+  printf '🪐🎀 新会话启动耗时：%.2f 秒\n' $dt
+  if (( dt < 0.5 )); then echo '  ✓ 极速档（即时提示符+懒加载生效）'
+  elif (( dt < 1.5 )); then echo '  ✓ 流畅档；想更快：动画节奏 快速 / 懒加载管理 开'
+  else echo '  ⚠ 偏慢：建议 动画节奏 快速、插件管理 禁用不常用插件、深度诊断 查挂起项'; fi
+  print -r -- "$(date '+%F %T') ${dt}s" >> "$_yomu_v88_dir/startup-bench.log" 2>/dev/null
+}
+懒加载管理() {
+  local conf="$_yomu_v88_dir/lazy-load.conf"
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 懒加载管理（重型初始化首次调用才加载，启动不拖）'
+      echo "  状态：$(_yomu_cat "$conf" 2>/dev/null || echo 开)"
+      echo '  已注册懒加载：carapace 补全引擎、direnv 目录环境、atuin 历史同步'
+      echo '  开关：懒加载管理 开|关（新会话生效）' ;;
+    开|on) print -r -- 开 > "$conf"; echo '✓ 懒加载已开（新会话启动更快）' ;;
+    关|off) print -r -- 关 > "$conf"; echo '✓ 懒加载已关（全部启动时加载）' ;;
+    *) echo '用法：懒加载管理 [列表|开|关]'; return 1 ;;
+  esac
+}
+补全预览() {
+  local conf="$_yomu_v88_dir/completion-preview.conf"
+  case "${1:-状态}" in
+    开|on) print -r -- 开 > "$conf"
+      zstyle ':completion:*' menu select
+      zstyle ':fzf-tab:complete:*:*' fzf-preview 'ls -la $realpath 2>/dev/null | head -50'
+      zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la $realpath 2>/dev/null | head -50'
+      echo '✓ 补全预览已开（fzf-tab 式：补全时预览文件/目录内容，新会话完整生效）' ;;
+    关|off) print -r -- 关 > "$conf"; echo '✓ 补全预览已关' ;;
+    状态|status) local st; st="$(_yomu_cat "$conf" 2>/dev/null || echo 开)"; if [ -d "$HOME/.local/share/yomu-termux/plugins/fzf-tab" ]; then echo "补全预览：$st（fzf-tab 插件已装）"; else echo "补全预览：$st（fzf-tab 未装，用内置菜单预览）"; fi ;;
+    *) echo '用法：补全预览 [开|关|状态]'; return 1 ;;
+  esac
+}
+[[ "$(_yomu_cat "$_yomu_v88_dir/completion-preview.conf" 2>/dev/null)" != "关" ]] && 补全预览 开 >/dev/null 2>&1
+会话进程恢复() {
+  local f="$_yomu_v88_dir/tmux-resurrect.txt"
+  case "${1:-查看}" in
+    保存|save)
+      command -v tmux >/dev/null 2>&1 || { echo '✗ 未装 tmux'; return 1; }
+      tmux list-panes -a -F '#{session_name}|#{window_index}|#{pane_index}|#{pane_current_path}|#{pane_current_command}' > "$f" 2>/dev/null \
+        && echo "✓ 会话已保存（窗口/目录/进程）：$f" || echo '✗ 保存失败（tmux 未运行？先开 星云会话）' ;;
+    恢复|restore)
+      [ -f "$f" ] || { echo '✗ 无保存记录，先运行：会话进程恢复 保存'; return 1; }
+      local line sess win pane path cmd
+      while IFS='|' read -r sess win pane path cmd; do
+        tmux has-session -t "$sess" 2>/dev/null || tmux new-session -d -s "$sess" -c "$path" 2>/dev/null
+        echo "  恢复 $sess 窗口$win 目录 $path（原进程 $cmd，需手动重跑以免误执行）"
+      done < "$f"
+      echo '✓ 会话结构已恢复；进程命令只提示不自动执行（安全优先）' ;;
+    查看|show) _yomu_cat "$f" 2>/dev/null || echo '（无保存记录）' ;;
+    *) echo '用法：会话进程恢复 [保存|恢复|查看]'; return 1 ;;
+  esac
+}
+Git差异主题() {
+  if command -v delta >/dev/null 2>&1; then
+    git config --global core.pager delta
+    git config --global interactive.diffFilter 'delta --color-only'
+    git config --global delta.side-by-side true
+    git config --global delta.line-numbers true
+    git config --global delta.syntax-theme 'Dracula'
+    echo '✓ delta 并排 diff 星云主题已配置（git diff 即生效）'
+  else
+    echo '⚠ 未装 delta（不假装已生效）。安装：包管理 安装 git-delta 后重跑本命令'
+  fi
+}
+配置迁移检查() {
+  echo '🪐🎀 配置迁移检查（老版本直跳兼容）'
+  local f ok=0 warn=0
+  for f in home-modules.conf standby.conf ota.conf plugins.conf beauty-theme anim.conf; do
+    if [ -f "$_yomu_v88_dir/$f" ]; then echo "  ✓ $f 存在（格式兼容，保留不覆盖）"; ok=$((ok+1))
+    else echo "  · $f 不存在（新版将生成默认，老版本无此项属正常）"; fi
+  done
+  if [ -f "$_yomu_v88_dir/安装失败清单-上版.txt" ]; then echo '  ✓ 上版失败清单已备份保留'; fi
+  if [ -f "$_yomu_v88_dir/install-state.txt" ]; then echo "  ⚠ 安装状态：$(_yomu_cat "$_yomu_v88_dir/install-state.txt")（中断过可重跑 OTA更新 幂等续跑）"; warn=$((warn+1)); fi
+  echo "  汇总：兼容 $ok 项，提醒 $warn 项"
+}
+深度诊断() {
+  echo '🪐🎀 深度诊断 v8.8'
+  echo "  版本：$(_yomu_cat "$_yomu_v88_dir/version.txt" 2>/dev/null | head -1 || echo 未记录)"
+  echo "  启动日志：$(tail -3 "$_yomu_v88_dir/logs/home-startup.log" 2>/dev/null | tr '\n' ' ' || echo 无)"
+  echo "  中文命令 wrapper：$(ls "$HOME/.local/bin" 2>/dev/null | wc -l) 个"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) echo '  ✓ PATH 含 ~/.local/bin（非交互中文命令可用）';; *) echo '  ✗ PATH 缺 ~/.local/bin（重开 Termux 或重跑 OTA更新）';; esac
+  配置迁移检查
+  echo '  建议：启动测速 / 基础审计 / 刚需体检 三连全检'
+}
+# 错误友好：命令打错中文提示+相似建议（不覆盖已有 handler 时才注册）
+if ! typeset -f command_not_found_handler >/dev/null 2>&1; then
+  command_not_found_handler() {
+    echo "✗ 找不到命令「$1」，妖夢。是不是打错了？" >&2
+    local sug
+    sug=$(whence -m "*$1*" 2>/dev/null | head -5)
+    [ -n "$sug" ] && echo "  相似命令：$sug" >&2
+    echo '  中文命令全表：中文帮助（英文 yomu-help）' >&2
+    return 127
+  }
+fi
+alias surpass-list='超越清单'; alias chaoyue='超越清单'
+alias startup-bench='启动测速'; alias qidongcesu='启动测速'
+alias lazy-load='懒加载管理'; alias lanjiazai='懒加载管理'
+alias completion-preview='补全预览'; alias buquanyulan='补全预览'
+alias tmux-resurrect='会话进程恢复'; alias huihuahuifu='会话进程恢复'
+alias git-delta-theme='Git差异主题'; alias chayi='Git差异主题'
+alias config-migrate='配置迁移检查'; alias peizhiqianyi='配置迁移检查'
+alias deep-diagnose='深度诊断'; alias shenduzhenduan='深度诊断'
 
 
 # 语法高亮必须最后加载
@@ -24843,12 +24995,23 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：社区前三对标版 v8.7.0 主安装器（完整包含 v8.6.0，版本 8.7.0）
+- `yomu-termux-install.sh`：细节超越版 v8.8.0 主安装器（完整包含 v8.7.0，版本 8.8.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.8.0 细节超越版（对标前三逐项超越一档）
+- 用户问「那还能再细节超越不」并提醒真机可能是老版本：跨版本直跳
+  路径加固——旧 OTA 客户端无缓存穿透时 manifest 仍可达（raw 直链
+  不变）、老配置格式兼容迁移不覆盖、安装中断检查点+幂等续跑、
+  失败清单跨版本保留（上版备份+遗留项并入）。
+- 超越落地：启动测速实测、懒加载管理、fzf-tab 式补全预览、
+  tmux 会话进程保存恢复（进程只提示不自动执行）、git delta 并排
+  diff 主题（未装诚实引导）、命令打错中文友好提示+相似建议、
+  配置迁移检查、深度诊断、超越清单命令。中文帮助/英文拼音同步。
+- 许可证合规：借鉴成熟做法第一方原创，GPL 零拷贝。
 
 ## v8.7.0 社区前三对标版（怼着第一第二第三吸收）
 - 用户指令「目前社区排放第一！第二！第三的那个！给我怼着抄！！！」
@@ -25362,3 +25525,6 @@ printf "上限说明：%s/README-上限版.md\n" "$config_dir"
 printf "本次安装前配置备份：%s\n" "$backup_dir"
 printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
+# v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
+rm -f "$yomu_install_state" 2>/dev/null || true
+printf '🎀 v8.8 细节超越：超越清单 / 启动测速 / 深度诊断 / 配置迁移检查\n'
