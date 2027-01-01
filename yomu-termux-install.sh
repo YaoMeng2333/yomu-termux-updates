@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 待机安稳版 v8.2.3（完整包含 v1-v8.2.2）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 硬链接根治版 v8.2.4（完整包含 v1-v8.2.3）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.2.3"
+YOMU_VERSION="8.2.4"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -211,7 +211,7 @@ zh_error_hint() {
 ritual_opening() {
   ritual_stage_name="深渊仪式序幕"
   if ! ritual_enabled; then
-    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 待机安稳版 v%s${reset}\n" "$YOMU_VERSION"
+    printf "${purple}🪐 神楽坂妖夢 · Yōmu Termux 硬链接根治版 v%s${reset}\n" "$YOMU_VERSION"
     printf "${pink}星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 · 万物归一，一即万物${reset}\n"
     ritual_dashboard
     return 0
@@ -245,7 +245,7 @@ ritual_opening() {
   local inscription="万 物 归 一 ， 一 即 万 物" ch
   for ch in $inscription; do printf '%s ' "$ch"; sleep 0.12; done
   printf "${reset}\n\n"
-  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 待机安稳版 v%s${reset}\n" "$YOMU_VERSION"
+  printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 硬链接根治版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
   ritual_pause 1 || true
@@ -959,119 +959,201 @@ else
 fi
 
 
-# v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
-# （上游 README 明示），大陆直连必挂。改走大陆 lxc-images 镜像的 Debian trixie
-# arm64 rootfs（清华 TUNA 主、南大 NJU 备，SHA256SUMS 校验），官方 GitHub 兜底。
-install_debian_rootfs() {
-  local log_file; log_file="$(mktemp)"
-  local cache_dir="$HOME/.cache/yomu-termux"
-  mkdir -p "$cache_dir"
-  # 解析 lxc 镜像最新构建目录并下载校验；$1=镜像基址 $2=名称。成功打印缓存路径。
-  _yomu_lxc_debian() {
-    local base="$1" label="$2" listing latest url sha cache
-    listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
-    latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
-    [ -n "$latest" ] || return 1
-    url="$base/$latest/rootfs.tar.xz"
-    sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
-    [ -n "$sha" ] || return 1
-    cache="$cache_dir/debian-lxc-rootfs.tar.xz"
-    echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
-    if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
+# ===== v8.2.4 硬链接根治：Debian/Alpine 共用大陆 lxc 镜像 + 无硬链接解包 =====
+# 真机根因：安卓文件系统不许硬链接，tar 解包 rootfs 时
+# 「Cannot hard link to './usr/bin/perl': Permission denied」整包失败。
+# 实测 GNU tar --hard-dereference 只影响打包、解包仍建硬链接，故两遍法：
+# 先列出硬链接成员并排除解包，再逐个把目标文件复制成独立副本（内容一致、
+# inode 独立）；设备节点跳过、目录权限延迟恢复、符号链接原样保留。
+_yomu_strip_rel() { # $1=成员路径 $2=strip 层数 → 输出 dest 内相对路径
+  local p="$1" n="$2"
+  p="${p#./}"
+  while [ "$n" -gt 0 ]; do
+    case "$p" in */*) p="${p#*/}" ;; *) p='' ;; esac
+    n=$((n - 1))
+  done
+  printf '%s' "$p"
+}
+_yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
+  local cache="$1" dest="$2" strip="$3" log_file="$4"
+  local pairs excludes name target rel_name rel_target progress guard
+  pairs="$(mktemp)"; excludes="$(mktemp)"
+  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
+  rm -rf "$dest"; mkdir -p "$dest"
+  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+       --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
+       -xf "$cache" -C "$dest" 2>"$log_file"; then
+    # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
+    if command -v proot >/dev/null 2>&1; then
+      rm -rf "$dest"; mkdir -p "$dest"
+      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+        --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
     else
-      curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
-    fi
-    if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-      echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
-      rm -f "$cache"; return 1
-    fi
-    echo "✓ $label rootfs SHA-256 校验通过。" >&2
-    printf '%s|%s\n' "$cache" "$sha"
-  }
-  local cache='' cache_sha='' strip_opt=0 src_label='' _lxc_out=''
-  if _lxc_out="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
-    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
-    src_label='清华TUNA lxc镜像'
-  elif _lxc_out="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
-    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
-    src_label='南大NJU lxc镜像'
-  else
-    # 下载阶段失败与安装阶段失败分开报；再试 gh-proxy 加速官方 rootfs（2026-12 实测可用，校验靠 proot-distro 插件 SHA）
-    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，试 gh-proxy 加速官方 GitHub rootfs……" >&2
-    _pd_plugin="$PREFIX/etc/proot-distro/debian.sh"
-    _pd_url="$(grep -oE "https://github.com/[^\"']+\.tar\.(xz|gz)" "$_pd_plugin" 2>/dev/null | head -n 1)"
-    _pd_sha="$(grep -oE '[0-9a-f]{64}' "$_pd_plugin" 2>/dev/null | head -n 1)"
-    if [ -n "$_pd_url" ]; then
-      cache="$cache_dir/debian-official-rootfs.tar.xz"; cache_sha="$_pd_sha"; src_label='gh-proxy官方rootfs'
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-official-rootfs.tar.xz "https://gh-proxy.com/$_pd_url" >&2 \
-        || curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "https://gh-proxy.com/$_pd_url" >&2 || cache=''
-      if [ -n "$cache" ] && [ -n "$cache_sha" ] && ! printf '%s  %s\n' "$cache_sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-        echo "✗ gh-proxy rootfs SHA-256 校验不符，删除坏文件。" >&2; rm -f "$cache"; cache=''
-      fi
-    fi
-    if [ -z "$cache" ]; then
-    echo "⚠ 下载阶段：gh-proxy 亦失败，兜底官方 GitHub 直连（大陆可能不通）……"
-    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "官方 GitHub 下载 Debian rootfs" proot-distro install debian; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
-    command cat "$log_file"
-    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    rm -f "$log_file"; return 1
+      rm -f "$pairs" "$excludes"; return 1
     fi
   fi
-  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段……"（strip=0）；先 proot-distro 本地包，失败手动解包。
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT="$([ "$src_label" = gh-proxy官方rootfs ] && echo 1 || echo 0)" YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 Debian rootfs" proot-distro install debian \
-     && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
+  # 硬链接成员逐个复制成独立副本（链式硬链接多轮直到无进展）
+  guard=0
+  while [ -s "$pairs" ] && [ "$guard" -lt 10 ]; do
+    guard=$((guard + 1)); progress=0
+    local rest; rest="$(mktemp)"
+    while IFS='|' read -r name target; do
+      [ -n "$name" ] || continue
+      rel_name="$(_yomu_strip_rel "$name" "$strip")"
+      rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
+        mkdir -p "$dest/$(dirname "$rel_name")"
+        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+      else
+        printf '%s|%s\n' "$name" "$target" >> "$rest"
+      fi
+    done < "$pairs"
+    mv "$rest" "$pairs"
+    [ "$progress" -eq 1 ] || break
+  done
+  if [ -s "$pairs" ]; then
+    echo "✗ 硬链接副本补齐失败，剩余：$(head -n 5 "$pairs" | tr '\n' ' ')" >> "$log_file"
+    rm -f "$pairs" "$excludes"; return 1
+  fi
+  rm -f "$pairs" "$excludes"
+  return 0
+}
+_yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提示 → 打印 cache|sha
+  local base="$1" label="$2" cache_name="$3" hint="$4"
+  local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
+  mkdir -p "$cache_dir"
+  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
+  [ -n "$latest" ] || return 1
+  url="$base/$latest/rootfs.tar.xz"
+  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  [ -n "$sha" ] || return 1
+  cache="$cache_dir/$cache_name"
+  echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
+  if command -v aria2c >/dev/null 2>&1; then
+    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+  else
+    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+  fi
+  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+    echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
+    rm -f "$cache"; return 1
+  fi
+  echo "✓ $label rootfs SHA-256 校验通过。" >&2
+  printf '%s|%s\n' "$cache" "$sha"
+}
+_yomu_distro_dest() { printf '%s/var/lib/proot-distro/installed-rootfs/%s' "${PREFIX:-/data/data/com.termux/files/usr}" "$1"; }
+_yomu_distro_exec() { # $1=别名 其余=容器内命令；手动解包走 proot 直登，否则 proot-distro login
+  local alias_name="$1"; shift
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -f "$HOME/.config/yomu-termux/$alias_name-manual-login" ] && [ -d "$dest" ]; then
+    HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root "$@"
+  else
+    proot-distro login "$alias_name" -- "$@"
+  fi
+}
+_yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓存名 $5=关键文件 $6=shell $7=体积提示
+  local alias_name="$1" label="$2" lxc_rel="$3" cache_name="$4" key_file="$5" shell_path="$6" hint="$7"
+  local log_file; log_file="$(mktemp)"
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -e "$dest/$key_file" ]; then
+    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
+    rm -f "$log_file"; return 0
+  fi
+  local cache='' cache_sha='' src_label='' out=''
+  if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='清华TUNA lxc镜像'
+  elif out="$(_yomu_lxc_fetch "https://mirrors.nju.edu.cn/lxc-images/images/$lxc_rel" "南大NJU lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
+    if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+      command cat "$log_file"; rm -f "$log_file"
+      echo "✓ $label 已从官方源安装。"
+      return 0
+    fi
+    command cat "$log_file"
+    echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    rm -f "$log_file"; return 1
+  fi
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段（无硬链接解包）……"
+  # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
+       timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
     command cat "$log_file"; rm -f "$log_file"
-    echo "✓ Debian 已从 $src_label 安装。"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
+    echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
   command cat "$log_file"
-  echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
-  local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
-  rm -rf "$dest"; mkdir -p "$dest"
-  # 手动解包：跳过设备节点（无 root mknod 必失败）、延迟目录权限恢复；strip 与源一致
-  _strip=0; [ "$src_label" = gh-proxy官方rootfs ] && _strip=1
-  if tar --strip-components="$_strip" --exclude='./dev/*' --exclude='dev/*' --delay-directory-restore -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
-    # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
+  echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
+  if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
-    # 真正可登录验证：proot 直登不依赖 proot-distro 注册
-    if proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root /bin/bash -lc 'echo yomu-debian-ok' >>"$log_file" 2>&1 && grep -q yomu-debian-ok "$log_file"; then
-      printf 'manual\n' > "$HOME/.config/yomu-termux/debian-manual-login"
-      echo "✓ Debian 手动解包完成且 proot 直登验证通过（源：$src_label；入口「Debian」自动走直登包装）。"
+    # 完整性验证：关键文件 + proot 直登 uname/id
+    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && grep -q 'yomu-distro-ok' "$log_file"; then
+      mkdir -p "$HOME/.config/yomu-termux"
+      printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
+      echo "✓ $label 手动解包完成且 proot 直登验证通过（源：$src_label；$(grep 'yomu-distro-ok' "$log_file" | tail -n 1)）。"
       rm -f "$log_file"; return 0
     fi
-    echo "✗ Debian 解包完成但 proot 直登验证失败（尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+    echo "✗ $label 解包完成但完整性/直登验证失败（关键文件 $key_file；尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+  else
+    echo "✗ $label 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   fi
-  echo "✗ Debian 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
 }
+install_alpine_rootfs() {
+  # Alpine 3.22：apk python3 为 3.12.x，aider 的 Python<3.13 路径靠它，先行落地
+  _yomu_install_lxc_distro alpine Alpine 'alpine/3.22/arm64/default' alpine-lxc-rootfs.tar.xz sbin/apk /bin/sh '约 3.6MB'
+}
+install_debian_rootfs() {
+  _yomu_install_lxc_distro debian Debian 'debian/trixie/arm64/default' debian-lxc-rootfs.tar.xz usr/bin/perl /bin/bash '约 90MB'
+}
 
-# proot Debian 完整简体中文：默认尝试，存储守卫 + 多源重试 + 失败隔离
+# 安装顺序（v8.2.4）：Alpine 先行（约 3.6MB 小而快），成功后 aider 立即有
+# Python 3.12 路径；Debian 随后。任一发行版成功 aider 即有路。
 install_optional_group "proot 容器" proot-distro
+alpine_ready=0; debian_ready=0
 if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
-  printf "${purple}✦ 图形外层 · proot Debian 简体中文（重型，失败只跳过）${reset}\n"
-  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-    ok_msg "Debian 已安装，跳过下载（幂等）。"
-    debian_ready=1
-  elif YOMU_DEBIAN_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-debian.log"; install_debian_rootfs 2>&1 | tee "$YOMU_DEBIAN_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
-    record_success
-    ok_msg "Debian rootfs 已安装。"
-    debian_ready=1
+  printf "${purple}✦ 发行版外层 · proot Alpine 3.22 先行（轻量，失败只跳过）${reset}\n"
+  YOMU_ALPINE_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-alpine.log"
+  if install_alpine_rootfs 2>&1 | tee "$YOMU_ALPINE_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+    record_success; alpine_ready=1
+    ok_msg "Alpine rootfs 已安装（大陆 lxc 镜像 + 无硬链接解包）。"
   else
-    record_failure_log "模块" "Debian" "Debian 多源（清华/南大 lxc+gh-proxy官方+GitHub直连）下载或安装失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh；或「导出诊断」发清单截图" "${YOMU_DEBIAN_LOG:-$log_dir/debian.log}" "${YOMU_DEBIAN_RC:-1}"
-    warn_msg "Debian 安装失败，已记录并跳过。"
-    debian_ready=0
+    record_failure_log "模块" "Alpine" "Alpine 大陆 lxc 镜像（清华/南大）+官方兜底下载或安装失败" "运行 bash ~/.config/yomu-termux/安装发行版.sh alpine；或「导出诊断」" "$YOMU_ALPINE_LOG" 1
+    warn_msg "Alpine 安装失败，已记录并跳过。"
   fi
-  if [ "${debian_ready:-0}" -eq 1 ]; then
-    if YOMU_TIMEOUT_SEC=1200 run_logged_ritual "Debian 中文 locale" proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh'; then
+  if [ "$alpine_ready" -eq 1 ]; then
+    if YOMU_TIMEOUT_SEC=900 run_logged_ritual "Alpine 全量升级" _yomu_distro_exec alpine sh -lc 'sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null; apk --timeout 30 update && apk --timeout 30 upgrade'; then
+      ok_msg "proot Alpine 已全量升级到其源最新。"
+    else
+      record_failure "模块" "Alpine全量升级" "proot Alpine apk update/upgrade 未完全成功" "进入 Alpine 手动 apk update && apk upgrade，或重跑安装器"
+      warn_msg "proot Alpine 全量升级未完全成功，已记录，不影响主体。"
+    fi
+  fi
+  printf "${purple}✦ 图形外层 · proot Debian 简体中文（重型，失败只跳过）${reset}\n"
+  YOMU_DEBIAN_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-debian.log"
+  if install_debian_rootfs 2>&1 | tee "$YOMU_DEBIAN_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+    record_success; debian_ready=1
+    ok_msg "Debian rootfs 已安装（大陆 lxc 镜像 + 无硬链接解包）。"
+  else
+    record_failure_log "模块" "Debian" "Debian 大陆 lxc 镜像（清华/南大）+官方兜底下载或安装失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh；或「导出诊断」发清单截图" "$YOMU_DEBIAN_LOG" 1
+    warn_msg "Debian 安装失败，已记录并跳过。"
+  fi
+  if [ "$debian_ready" -eq 1 ]; then
+    if YOMU_TIMEOUT_SEC=1200 run_logged_ritual "Debian 中文 locale" _yomu_distro_exec debian bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh'; then
       ok_msg "Debian 简体中文 locale 已生成（zh_CN.UTF-8）。"
     else
       record_failure "模块" "Debian简体中文locale" "locale 生成失败" "运行 bash ~/.config/yomu-termux/安装Debian简体中文.sh"
       warn_msg "Debian 简体中文 locale 设置失败，已记录并跳过。"
     fi
-    if YOMU_TIMEOUT_SEC=1800 run_logged_ritual "Debian 全量升级" proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef && dpkg --configure -a --force-confold --force-confdef; apt-get --fix-broken install -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef'; then
+    if YOMU_TIMEOUT_SEC=1800 run_logged_ritual "Debian 全量升级" _yomu_distro_exec debian bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef && dpkg --configure -a --force-confold --force-confdef; apt-get --fix-broken install -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef'; then
       ok_msg "proot Debian 已全量升级到其源最新（保留现有配置）。"
     else
       record_failure "模块" "Debian全量升级" "proot Debian apt update/upgrade 未完全成功" "进入 Debian 手动 apt-get update && apt-get upgrade，或重跑安装器"
@@ -1079,36 +1161,9 @@ if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
     fi
   fi
 elif [ "$avail_gb" -lt 2 ]; then
-  record_skip "模块" "Debian" "可用空间约 ${avail_gb}GB，小于 2GB 守卫" "清出空间后运行「补回组件」"
-  warn_msg "可用空间不足 2 GB，跳过 Debian 重型层，已记录到失败清单。"
-fi
-
-
-# proot Alpine 轻量发行版默认尝试（其余发行版走「安装发行版」一键模块，超重型不默认全装）
-if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
-  printf "${purple}✦ 发行版外层 · proot Alpine（轻量，失败只跳过）${reset}\n"
-  alpine_ready=0
-  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
-    ok_msg "Alpine 已安装，跳过下载（幂等），继续全量升级。"
-    alpine_ready=1
-  elif YOMU_TIMEOUT_SEC=900 run_logged_ritual "下载 Alpine rootfs" proot-distro install alpine; then
-    record_success
-    ok_msg "Alpine rootfs 已安装（中文与镜像：运行「安装发行版 alpine」补配置）。"
-    alpine_ready=1
-  else
-    record_failure "模块" "Alpine" "proot-distro install alpine 失败" "运行 bash ~/.config/yomu-termux/安装发行版.sh alpine"
-    warn_msg "Alpine 安装失败，已记录并跳过。"
-  fi
-  if [ "$alpine_ready" -eq 1 ]; then
-    if YOMU_TIMEOUT_SEC=900 run_logged_ritual "Alpine 全量升级" proot-distro login alpine -- sh -lc 'apk --timeout 30 update && apk --timeout 30 upgrade'; then
-      ok_msg "proot Alpine 已全量升级到其源最新。"
-    else
-      record_failure "模块" "Alpine全量升级" "proot Alpine apk update/upgrade 未完全成功" "进入 Alpine 手动 apk update && apk upgrade，或重跑安装器"
-      warn_msg "proot Alpine 全量升级未完全成功，已记录，不影响主体。"
-    fi
-  fi
-elif [ "$avail_gb" -lt 2 ]; then
   record_skip "模块" "Alpine" "可用空间约 ${avail_gb}GB，小于 2GB 守卫" "清出空间后运行「补回组件」"
+  record_skip "模块" "Debian" "可用空间约 ${avail_gb}GB，小于 2GB 守卫" "清出空间后运行「补回组件」"
+  warn_msg "可用空间不足 2 GB，跳过 Alpine/Debian 重型层，已记录到失败清单。"
 fi
 
 # pip/npm/Go 注册表大陆镜像：仅未配置时设置，已配置不动，备份原配置。
@@ -1245,12 +1300,43 @@ install_aider() {
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Debian/Alpine/原生 uv）……"
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Alpine 先行/Debian/原生 uv）……"
   local debian_tail='' native_tail=''
-  # 路径一：Debian + uv Python 3.12
+  # 路径一（先行可靠）：Alpine 先行安装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
+  local alpine_tail=''
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
+    echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
+    if _yomu_distro_exec alpine sh -lc '
+      set -e
+      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
+      apk --timeout 30 update
+      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
+      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
+        'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine"' \
+        'if [ -f "$HOME/.config/yomu-termux/alpine-manual-login" ]; then HOME=/root exec proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /root/.local/bin/aider "$@"; fi' \
+        'exec proot-distro login alpine -- /root/.local/bin/aider "$@"' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径一 Alpine Python 3.12 + uv），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径一 Alpine 失败（尾行：$alpine_tail），试路径三……"
+  else
+    alpine_tail='proot Alpine 尚未安装'
+    echo "⚠ 路径一跳过：Alpine 未装，试路径三……"
+  fi
+  # 路径二：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-    echo "✦ 路径一：proot Debian 内 uv 指定 Python 3.12……"
-    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Debian 内隔离安装 aider" proot-distro login debian -- bash -lc '
+    echo "✦ 路径二：proot Debian 内 uv 指定 Python 3.12……"
+    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Debian 内隔离安装 aider" _yomu_distro_exec debian bash -lc '
       set -e
       export DEBIAN_FRONTEND=noninteractive
       apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update -qq
@@ -1264,45 +1350,20 @@ install_aider() {
     '; then
       command cat "$log_file"
       mkdir -p "$HOME/.local/bin"
-      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
+        'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"' \
+        'if [ -f "$HOME/.config/yomu-termux/debian-manual-login" ]; then HOME=/root exec proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /root/.local/bin/aider "$@"; fi' \
+        'exec proot-distro login debian -- /root/.local/bin/aider "$@"' > "$HOME/.local/bin/aider"
       chmod +x "$HOME/.local/bin/aider"
-      echo "✓ aider 已隔离安装（路径一 Debian + Python 3.12），命令 aider 可用。"
+      echo "✓ aider 已隔离安装（路径二 Debian + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
     debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    echo "⚠ 路径一失败（尾行：$debian_tail），试下一路径……"
+    echo "⚠ 路径二失败（尾行：$debian_tail），试下一路径……"
   else
     debian_tail='proot Debian 尚未安装'
-    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试下一路径……"
-  fi
-  # 路径二（可靠）：Alpine 已默认装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
-  local alpine_tail=''
-  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
-    echo "✦ 路径二：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if proot-distro login alpine -- sh -lc '
-      set -e
-      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
-      apk --timeout 30 update
-      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
-      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
-      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
-      "$HOME/.local/bin/aider" --version
-    ' > "$log_file" 2>&1; then
-      command cat "$log_file"
-      mkdir -p "$HOME/.local/bin"
-      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login alpine -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
-      chmod +x "$HOME/.local/bin/aider"
-      echo "✓ aider 已隔离安装（路径二 Alpine Python 3.12 + uv），命令 aider 可用。"
-      rm -f "$log_file"; return 0
-    fi
-    command cat "$log_file"
-    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    echo "⚠ 路径二 Alpine 失败（尾行：$alpine_tail），试路径三……"
-  else
-    alpine_tail='proot Alpine 尚未安装'
-    echo "⚠ 路径二跳过：Alpine 未装，试路径三……"
+    echo "⚠ 路径二跳过：Debian 未装，试下一路径……"
   fi
   # 路径三：Termux 原生 uv（官方 main 源）隔离
   echo "✦ 路径三：Termux 原生 uv 隔离……"
@@ -1321,8 +1382,8 @@ install_aider() {
   else
     native_tail='原生 uv 安装失败'
   fi
-  echo "✗ aider 三路径均失败。路径一（Debian）尾行：$debian_tail；路径二（Alpine）尾行：$alpine_tail；路径三（原生 uv）尾行：$native_tail"
-  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
+  echo "✗ aider 三路径均失败。路径一（Alpine）尾行：$alpine_tail；路径二（Debian）尾行：$debian_tail；路径三（原生 uv）尾行：$native_tail"
+  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Alpine 后重跑（补回组件已按 Alpine→aider→Debian 顺序）。"
   rm -f "$log_file"; return 1
 }
   section "最新前沿：aider 编程代理（Python 版本适配隔离安装）"
@@ -1330,7 +1391,7 @@ install_aider() {
   if install_aider 2>&1 | tee "$YOMU_AIDER_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
     ok_msg "aider 编程代理已升级/安装到最新（模型密钥用户自填，本地 Ollama 亦可对接）。"
   else
-    record_failure_log "模块" "编程代理aider" "aider 三路径（Debian/Alpine/原生 uv）均失败" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试；或「导出诊断」" "${YOMU_AIDER_LOG:-$log_dir/aider.log}" "${YOMU_AIDER_RC:-1}"
+    record_failure_log "模块" "编程代理aider" "aider 三路径（Alpine/Debian/原生 uv）均失败" "运行 bash ~/.config/yomu-termux/安装编程代理.sh 重试；或「导出诊断」" "${YOMU_AIDER_LOG:-$log_dir/aider.log}" "${YOMU_AIDER_RC:-1}"
     warn_msg "aider 升级失败，已记录到失败清单，主体不受影响。"
   fi
 else
@@ -1786,6 +1847,85 @@ _yomu_home_greeting() {
   else g='夜深了，深渊守夜'; fi
   echo "$g"
 }
+
+# v8.2.4 首页数据根治（真机样本）：df 长路径折行、sysfs 电池路径差异、
+# ip 输出差异、/proc/uptime 不可读，全部多路解析兜底，绝不显示假 0。
+_yomu_df_store() {
+  local out=''
+  # df -P 强制单行；解析兼容折行（数字行 5 字段）与标准 6 字段
+  out="$(df -Pk "$HOME" 2>/dev/null | awk '
+    NR>1 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ { t=$2; a=$4 }
+    NR>1 && NF==5 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { t=$1; a=$3 }
+    END { if (t>0) printf "剩余 %.1f GB / 共 %.1f GB", a/1048576, t/1048576 }')"
+  [[ -n "$out" ]] && { echo "$out"; return 0; }
+  out="$(df -k "$HOME" 2>/dev/null | awk '
+    NR>1 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ { t=$2; a=$4 }
+    NR>1 && NF==5 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { t=$1; a=$3 }
+    END { if (t>0) printf "剩余 %.1f GB / 共 %.1f GB", a/1048576, t/1048576 }')"
+  [[ -n "$out" ]] && { echo "$out"; return 0; }
+  # df -h 人类格式兜底（带 G/M/T 后缀换算）
+  df -h "$HOME" 2>/dev/null | awk '
+    function gb(v,   n,u) { n=v; sub(/[KMGT]$/,"",n); u=substr(v,length(v),1);
+      if (u=="T") return n*1024; if (u=="G") return n; if (u=="M") return n/1024; if (u=="K") return n/1048576; return n/1073741824 }
+    NR>1 && $2 ~ /^[0-9.]+[KMGT]$/ { t=gb($2); a=gb($4) }
+    NR>1 && NF==5 && $1 ~ /^[0-9.]+[KMGT]$/ { t=gb($1); a=gb($3) }
+    END { if (t>0) printf "剩余 %.1f GB / 共 %.1f GB", a, t }'
+}
+_yomu_battery() {
+  local base="${YOMU_POWER_SUPPLY_DIR:-/sys/class/power_supply}" d cap st json pct
+  for d in "$base"/battery "$base"/Battery "$base"/*; do
+    [[ -r "$d/capacity" ]] || continue
+    cap="$(cat "$d/capacity" 2>/dev/null)"
+    case "$cap" in ''|*[!0-9]*) continue ;; esac
+    st="$(cat "$d/status" 2>/dev/null)"
+    case "$st" in
+      Charging) echo "$cap% · 充电中" ;; Full) echo "$cap% · 已充满" ;;
+      Discharging) echo "$cap% · 放电中" ;; *) echo "$cap%" ;;
+    esac
+    return 0
+  done
+  if command -v termux-battery-status >/dev/null 2>&1; then
+    json="$(timeout 3 termux-battery-status 2>/dev/null)"
+    pct="$(printf '%s' "$json" | grep -oE '"percentage":[[:space:]]*[0-9]+' | grep -oE '[0-9]+$')"
+    if [[ -n "$pct" ]]; then
+      case "$json" in
+        *'"status": "CHARGING"'*|*'"status":"CHARGING"'*) echo "$pct% · 充电中" ;;
+        *'"status": "FULL"'*|*'"status":"FULL"'*) echo "$pct% · 已充满" ;;
+        *) echo "$pct%" ;;
+      esac
+      return 0
+    fi
+  fi
+  if command -v dumpsys >/dev/null 2>&1; then
+    pct="$(timeout 3 dumpsys battery 2>/dev/null | awk '/level:/{print $2; exit}')"
+    case "$pct" in ''|*[!0-9]*) ;; *) echo "$pct%"; return 0 ;; esac
+  fi
+  echo '未知'
+}
+_yomu_lan() {
+  local all='' ipaddr
+  all="$(ip -4 -o addr show scope global 2>/dev/null)"
+  [[ -z "$all" ]] && all="$(ip -4 addr show 2>/dev/null)"
+  [[ -z "$all" ]] && all="$(ifconfig 2>/dev/null)"
+  [[ -z "$all" ]] && all="$(hostname -I 2>/dev/null)"
+  for ipaddr in $(printf '%s' "$all" | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)'); do
+    echo "$ipaddr"; return 0
+  done
+  echo '未连接'
+}
+_yomu_uptime_sec() {
+  local sec=''
+  sec="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null)"
+  case "$sec" in ''|*[!0-9]*|0)
+    local btime now
+    btime="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
+    now="$(date +%s)"
+    case "$btime" in ''|*[!0-9]*) sec=0 ;; *) sec=$(( now - btime )) ;; esac
+    ;;
+  esac
+  (( sec < 0 )) && sec=0
+  echo "$sec"
+}
 _yomu_home_syscard() {
   # 单栏紧凑中文系统卡：标签值同行、长值截断、真实剩余储存、局域网一条
   local cols="$1" vmax=$(( cols - 16 )); (( vmax < 18 )) && vmax=18
@@ -1796,7 +1936,7 @@ _yomu_home_syscard() {
   android="Android $(getprop ro.build.version.release 2>/dev/null)"
   [[ "$android" == 'Android ' ]] && android="$(uname -s)"
   kernel="$(uname -r)"; kernel="${kernel%%-*}"
-  local upsec; upsec="$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)"
+  local upsec; upsec="$(_yomu_uptime_sec)"
   up="$(( upsec / 86400 ))天 $(( upsec % 86400 / 3600 ))时 $(( upsec % 3600 / 60 ))分"
   pkgs="$(grep -c '^Package:' "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/dpkg/status" 2>/dev/null || echo '?')"
   shellv="zsh ${ZSH_VERSION:-}"
@@ -1810,19 +1950,13 @@ _yomu_home_syscard() {
   if [[ -n "$mt" && -n "$ma" ]]; then
     mem="$(awk -v t="$mt" -v a="$ma" 'BEGIN{printf "%.1f/%.1f GiB (%d%%)", (t-a)/1048576, t/1048576, (t-a)*100/t}')"
   else mem='未知'; fi
-  store="$(df -k "$HOME" 2>/dev/null | awk 'NR==2{printf "剩余 %.1f GB / 共 %.1f GB", $4/1048576, $2/1048576}')"
+  store="$(_yomu_df_store)"
   [[ -z "$store" ]] && store='未知'
-  batt=''
-  if [[ -r /sys/class/power_supply/battery/capacity ]]; then
-    batt="$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)%"
-    local bs; bs="$(cat /sys/class/power_supply/battery/status 2>/dev/null)"
-    [[ "$bs" == 'Charging' ]] && batt="$batt · 充电中"
-    [[ "$bs" == 'Full' ]] && batt="$batt · 已充满"
-  fi
-  lan="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | grep -E '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -n1)"
+  batt="$(_yomu_battery)"
+  lan="$(_yomu_lan)"
   now="$(date '+%Y-%m-%d %H:%M')"
   local -a labels=(设备 系统 内核 运行 软件包 终端 处理器 内存 储存 电池 局域网 时间)
-  local -a values=("$model" "$android" "$kernel" "$up" "$pkgs 个" "$shellv · $term" "$cpu" "$mem" "$store" "${batt:-未知}" "${lan:-未连接}" "$now")
+  local -a values=("$model" "$android" "$kernel" "$up" "$pkgs 个" "$shellv · $term" "$cpu" "$mem" "$store" "$batt" "$lan" "$now")
   local i
   for (( i=1; i<=${#labels[@]}; i++ )); do
     printf '  \033[38;2;216;180;254m%s\033[0m ◆ %s\n' "${labels[$i]}" "$(_yomu_trunc "${values[$i]}" "$vmax")"
@@ -1849,7 +1983,7 @@ _yomu_home() {
   fi
   printf '\033[38;2;216;180;254m        万物归一，一即万物\033[0m\n'
   local -a gods=(克苏鲁 黄衣之王哈斯塔 克图格亚 奈亚拉托提普 犹格索托斯)
-  local -a god_marks=('~触手~' '/黄衣\' '(火焰)' '^千面^' 'o光球o')
+  local -a god_marks=('· 触手之主' '· 黄衣褶皱' '· 活火焰' '· 千面窃笑' '· 光球门扉')
   local gi=$(( $(date +%j) % 5 + 1 ))
   local -a wk=(星期一 星期二 星期三 星期四 星期五 星期六 星期日)
   printf '  ✦ %s，妖夢 · %s %s\n' "$(_yomu_home_greeting)" "$(date '+%m月%d日')" "${wk[$(date +%u)]}"
@@ -2152,10 +2286,19 @@ VNC桌面() {
     return 1
   fi
 }
+_yomu_distro_exec() {
+  local _alias="$1"; shift
+  local _dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/$_alias"
+  if [ -f "$HOME/.config/yomu-termux/$_alias-manual-login" ] && [ -d "$_dest" ]; then
+    HOME=/root proot --link2symlink -0 -r "$_dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root "$@"
+  else
+    proot-distro login "$_alias" -- "$@"
+  fi
+}
 Debian() {
   local _dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"
   if [ -f "$HOME/.config/yomu-termux/debian-manual-login" ] && [ -x "$_dest/bin/bash" ]; then
-    proot --link2symlink -0 -r "$_dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /bin/bash -l "$@"
+    HOME=/root proot --link2symlink -0 -r "$_dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /bin/bash -l "$@"
   elif _yomu_has proot-distro; then
     proot-distro login debian "$@"
   else
@@ -3049,11 +3192,11 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   fi
   if _yomu_has proot-distro; then
     if [[ -d "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian" ]]; then
-      _yomu_timeout 1800 'proot Debian 全量升级' proot-distro login debian -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef' \
+      _yomu_timeout 1800 'proot Debian 全量升级' _yomu_distro_exec debian bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update && apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef' \
         && echo '✓ proot Debian 已全量升级。' || echo '⚠ proot Debian 升级未完全成功。'
     fi
     if [[ -d "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine" ]]; then
-      _yomu_timeout 900 'proot Alpine 全量升级' proot-distro login alpine -- sh -lc 'apk --timeout 30 update && apk --timeout 30 upgrade' \
+      _yomu_timeout 900 'proot Alpine 全量升级' _yomu_distro_exec alpine sh -lc 'apk --timeout 30 update && apk --timeout 30 upgrade' \
         && echo '✓ proot Alpine 已全量升级。' || echo '⚠ proot Alpine 升级未完全成功。'
     fi
   fi
@@ -3073,7 +3216,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.2.3'
+YOMU_TERMUX_VERSION='8.2.4'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -3712,7 +3855,15 @@ _yomu_distro() {
 }
 Ubuntu() { _yomu_distro ubuntu Ubuntu; }
 Arch() { _yomu_distro archlinux "Arch Linux ARM"; }
-Alpine() { _yomu_distro alpine "Alpine Linux"; }
+Alpine() {
+  local _dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine"
+  if [ -f "$HOME/.config/yomu-termux/alpine-manual-login" ] && [ -x "$_dest/bin/sh" ]; then
+    echo '🪐🎀 星云仪式：进入 Alpine Linux（proot 直登，输入 exit 返回）。'
+    HOME=/root proot --link2symlink -0 -r "$_dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /bin/sh -l "$@"
+  else
+    _yomu_distro alpine "Alpine Linux"
+  fi
+}
 Fedora() { _yomu_distro fedora Fedora; }
 OpenSUSE() { _yomu_distro opensuse openSUSE; }
 Void() { _yomu_distro void "Void Linux"; }
@@ -5519,103 +5670,170 @@ set -u
 mkdir -p "$HOME/.config/yomu-termux/logs"; exec > >(tee -a "$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-debian模块.log") 2>&1
 command -v proot-distro >/dev/null 2>&1 || timeout -k 10 900 pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 
-# v8.2.1 Debian 根治：proot-distro 官方 rootfs 只托管 GitHub Releases、无官方镜像
-# （上游 README 明示），大陆直连必挂。改走大陆 lxc-images 镜像的 Debian trixie
-# arm64 rootfs（清华 TUNA 主、南大 NJU 备，SHA256SUMS 校验），官方 GitHub 兜底。
-install_debian_rootfs() {
-  local log_file; log_file="$(mktemp)"
-  local cache_dir="$HOME/.cache/yomu-termux"
-  mkdir -p "$cache_dir"
-  # 解析 lxc 镜像最新构建目录并下载校验；$1=镜像基址 $2=名称。成功打印缓存路径。
-  _yomu_lxc_debian() {
-    local base="$1" label="$2" listing latest url sha cache
-    listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
-    latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
-    [ -n "$latest" ] || return 1
-    url="$base/$latest/rootfs.tar.xz"
-    sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
-    [ -n "$sha" ] || return 1
-    cache="$cache_dir/debian-lxc-rootfs.tar.xz"
-    echo "✦ Debian rootfs 源：$label（构建 $latest，约 90MB，断点续传）……" >&2
-    if command -v aria2c >/dev/null 2>&1; then
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-lxc-rootfs.tar.xz "$url" >&2 || return 1
+# ===== v8.2.4 硬链接根治：Debian/Alpine 共用大陆 lxc 镜像 + 无硬链接解包 =====
+# 真机根因：安卓文件系统不许硬链接，tar 解包 rootfs 时
+# 「Cannot hard link to './usr/bin/perl': Permission denied」整包失败。
+# 实测 GNU tar --hard-dereference 只影响打包、解包仍建硬链接，故两遍法：
+# 先列出硬链接成员并排除解包，再逐个把目标文件复制成独立副本（内容一致、
+# inode 独立）；设备节点跳过、目录权限延迟恢复、符号链接原样保留。
+_yomu_strip_rel() { # $1=成员路径 $2=strip 层数 → 输出 dest 内相对路径
+  local p="$1" n="$2"
+  p="${p#./}"
+  while [ "$n" -gt 0 ]; do
+    case "$p" in */*) p="${p#*/}" ;; *) p='' ;; esac
+    n=$((n - 1))
+  done
+  printf '%s' "$p"
+}
+_yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
+  local cache="$1" dest="$2" strip="$3" log_file="$4"
+  local pairs excludes name target rel_name rel_target progress guard
+  pairs="$(mktemp)"; excludes="$(mktemp)"
+  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
+  rm -rf "$dest"; mkdir -p "$dest"
+  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+       --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
+       -xf "$cache" -C "$dest" 2>"$log_file"; then
+    # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
+    if command -v proot >/dev/null 2>&1; then
+      rm -rf "$dest"; mkdir -p "$dest"
+      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+        --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
     else
-      curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
-    fi
-    if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-      echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
-      rm -f "$cache"; return 1
-    fi
-    echo "✓ $label rootfs SHA-256 校验通过。" >&2
-    printf '%s|%s\n' "$cache" "$sha"
-  }
-  local cache='' cache_sha='' strip_opt=0 src_label='' _lxc_out=''
-  if _lxc_out="$(_yomu_lxc_debian 'https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/trixie/arm64/default' '清华TUNA lxc镜像')"; then
-    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
-    src_label='清华TUNA lxc镜像'
-  elif _lxc_out="$(_yomu_lxc_debian 'https://mirrors.nju.edu.cn/lxc-images/images/debian/trixie/arm64/default' '南大NJU lxc镜像')"; then
-    cache="${_lxc_out%%|*}"; cache_sha="${_lxc_out##*|}"
-    src_label='南大NJU lxc镜像'
-  else
-    # 下载阶段失败与安装阶段失败分开报；再试 gh-proxy 加速官方 rootfs（2026-12 实测可用，校验靠 proot-distro 插件 SHA）
-    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，试 gh-proxy 加速官方 GitHub rootfs……" >&2
-    _pd_plugin="$PREFIX/etc/proot-distro/debian.sh"
-    _pd_url="$(grep -oE "https://github.com/[^\"']+\.tar\.(xz|gz)" "$_pd_plugin" 2>/dev/null | head -n 1)"
-    _pd_sha="$(grep -oE '[0-9a-f]{64}' "$_pd_plugin" 2>/dev/null | head -n 1)"
-    if [ -n "$_pd_url" ]; then
-      cache="$cache_dir/debian-official-rootfs.tar.xz"; cache_sha="$_pd_sha"; src_label='gh-proxy官方rootfs'
-      aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o debian-official-rootfs.tar.xz "https://gh-proxy.com/$_pd_url" >&2 \
-        || curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "https://gh-proxy.com/$_pd_url" >&2 || cache=''
-      if [ -n "$cache" ] && [ -n "$cache_sha" ] && ! printf '%s  %s\n' "$cache_sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
-        echo "✗ gh-proxy rootfs SHA-256 校验不符，删除坏文件。" >&2; rm -f "$cache"; cache=''
-      fi
-    fi
-    if [ -z "$cache" ]; then
-    echo "⚠ 下载阶段：gh-proxy 亦失败，兜底官方 GitHub 直连（大陆可能不通）……"
-    if proot-distro install debian > "$log_file" 2>&1; then command cat "$log_file"; rm -f "$log_file"; return 0; fi
-    command cat "$log_file"
-    echo "✗ Debian 三源全失败（清华/南大 lxc 镜像 + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    rm -f "$log_file"; return 1
+      rm -f "$pairs" "$excludes"; return 1
     fi
   fi
-  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段……"（strip=0）；先 proot-distro 本地包，失败手动解包。
-  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT="$([ "$src_label" = gh-proxy官方rootfs ] && echo 1 || echo 0)" proot-distro install debian > "$log_file" 2>&1 \
-     && [ -x "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/bin/bash" ]; then
+  # 硬链接成员逐个复制成独立副本（链式硬链接多轮直到无进展）
+  guard=0
+  while [ -s "$pairs" ] && [ "$guard" -lt 10 ]; do
+    guard=$((guard + 1)); progress=0
+    local rest; rest="$(mktemp)"
+    while IFS='|' read -r name target; do
+      [ -n "$name" ] || continue
+      rel_name="$(_yomu_strip_rel "$name" "$strip")"
+      rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
+        mkdir -p "$dest/$(dirname "$rel_name")"
+        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+      else
+        printf '%s|%s\n' "$name" "$target" >> "$rest"
+      fi
+    done < "$pairs"
+    mv "$rest" "$pairs"
+    [ "$progress" -eq 1 ] || break
+  done
+  if [ -s "$pairs" ]; then
+    echo "✗ 硬链接副本补齐失败，剩余：$(head -n 5 "$pairs" | tr '\n' ' ')" >> "$log_file"
+    rm -f "$pairs" "$excludes"; return 1
+  fi
+  rm -f "$pairs" "$excludes"
+  return 0
+}
+_yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提示 → 打印 cache|sha
+  local base="$1" label="$2" cache_name="$3" hint="$4"
+  local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
+  mkdir -p "$cache_dir"
+  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
+  [ -n "$latest" ] || return 1
+  url="$base/$latest/rootfs.tar.xz"
+  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  [ -n "$sha" ] || return 1
+  cache="$cache_dir/$cache_name"
+  echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
+  if command -v aria2c >/dev/null 2>&1; then
+    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+  else
+    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+  fi
+  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+    echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
+    rm -f "$cache"; return 1
+  fi
+  echo "✓ $label rootfs SHA-256 校验通过。" >&2
+  printf '%s|%s\n' "$cache" "$sha"
+}
+_yomu_distro_dest() { printf '%s/var/lib/proot-distro/installed-rootfs/%s' "${PREFIX:-/data/data/com.termux/files/usr}" "$1"; }
+_yomu_distro_exec() { # $1=别名 其余=容器内命令；手动解包走 proot 直登，否则 proot-distro login
+  local alias_name="$1"; shift
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -f "$HOME/.config/yomu-termux/$alias_name-manual-login" ] && [ -d "$dest" ]; then
+    HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root "$@"
+  else
+    proot-distro login "$alias_name" -- "$@"
+  fi
+}
+_yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓存名 $5=关键文件 $6=shell $7=体积提示
+  local alias_name="$1" label="$2" lxc_rel="$3" cache_name="$4" key_file="$5" shell_path="$6" hint="$7"
+  local log_file; log_file="$(mktemp)"
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -e "$dest/$key_file" ]; then
+    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
+    rm -f "$log_file"; return 0
+  fi
+  local cache='' cache_sha='' src_label='' out=''
+  if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='清华TUNA lxc镜像'
+  elif out="$(_yomu_lxc_fetch "https://mirrors.nju.edu.cn/lxc-images/images/$lxc_rel" "南大NJU lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
+    if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+      command cat "$log_file"; rm -f "$log_file"
+      echo "✓ $label 已从官方源安装。"
+      return 0
+    fi
+    command cat "$log_file"
+    echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    rm -f "$log_file"; return 1
+  fi
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段（无硬链接解包）……"
+  # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
+       timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
     command cat "$log_file"; rm -f "$log_file"
-    echo "✓ Debian 已从 $src_label 安装。"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
+    echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
   command cat "$log_file"
-  echo "⚠ proot-distro 本地包未成功，手动解包兜底（已校验 SHA-256）……"
-  local dest="$PREFIX/var/lib/proot-distro/installed-rootfs/debian"
-  rm -rf "$dest"; mkdir -p "$dest"
-  # 手动解包：跳过设备节点（无 root mknod 必失败）、延迟目录权限恢复；strip 与源一致
-  _strip=0; [ "$src_label" = gh-proxy官方rootfs ] && _strip=1
-  if tar --strip-components="$_strip" --exclude='./dev/*' --exclude='dev/*' --delay-directory-restore -xf "$cache" -C "$dest" 2>"$log_file" && [ -x "$dest/bin/bash" ]; then
-    # lxc 镜像 resolv.conf 常为 systemd 符号链接，proot 内无 systemd，换静态公共 DNS 兜底
+  echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
+  if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
-    # 真正可登录验证：proot 直登不依赖 proot-distro 注册
-    if proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root /bin/bash -lc 'echo yomu-debian-ok' >>"$log_file" 2>&1 && grep -q yomu-debian-ok "$log_file"; then
-      printf 'manual\n' > "$HOME/.config/yomu-termux/debian-manual-login"
-      echo "✓ Debian 手动解包完成且 proot 直登验证通过（源：$src_label；入口「Debian」自动走直登包装）。"
+    # 完整性验证：关键文件 + proot 直登 uname/id
+    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && grep -q 'yomu-distro-ok' "$log_file"; then
+      mkdir -p "$HOME/.config/yomu-termux"
+      printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
+      echo "✓ $label 手动解包完成且 proot 直登验证通过（源：$src_label；$(grep 'yomu-distro-ok' "$log_file" | tail -n 1)）。"
       rm -f "$log_file"; return 0
     fi
-    echo "✗ Debian 解包完成但 proot 直登验证失败（尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+    echo "✗ $label 解包完成但完整性/直登验证失败（关键文件 $key_file；尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+  else
+    echo "✗ $label 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   fi
-  echo "✗ Debian 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
   rm -rf "$dest"; rm -f "$log_file"; return 1
 }
+install_alpine_rootfs() {
+  # Alpine 3.22：apk python3 为 3.12.x，aider 的 Python<3.13 路径靠它，先行落地
+  _yomu_install_lxc_distro alpine Alpine 'alpine/3.22/arm64/default' alpine-lxc-rootfs.tar.xz sbin/apk /bin/sh '约 3.6MB'
+}
+install_debian_rootfs() {
+  _yomu_install_lxc_distro debian Debian 'debian/trixie/arm64/default' debian-lxc-rootfs.tar.xz usr/bin/perl /bin/bash '约 90MB'
+}
 
-if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
+if [ -e "$PREFIX/var/lib/proot-distro/installed-rootfs/debian/usr/bin/perl" ]; then
   echo '✓ Debian 已安装，跳过下载。'
 else
-  echo '🎀 下载 Debian rootfs（官方直连→断点续传多源）……'
+  echo '🎀 下载 Debian rootfs（大陆 lxc 镜像优先，无硬链接解包）……'
   install_debian_rootfs || { echo '✗ Debian 安装失败，真实报错尾行已落盘 logs/，清单内嵌最后5行；大陆直连 GitHub 不通时开代理后重跑。'; exit 1; }
 fi
 echo '🎀 生成简体中文 locale……'
-proot-distro login debian -- bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh' \
+_yomu_distro_exec debian bash -lc 'for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do [ -f "$f" ] && cp -a "$f" "$f.yomu-bak" && sed -i "s|https\?://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|https\?://security.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g; s|https\?://ftp.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g" "$f"; done; apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y locales && sed -i "s/^# zh_CN.UTF-8/zh_CN.UTF-8/" /etc/locale.gen && locale-gen zh_CN.UTF-8 && update-locale LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh' \
   && echo '🎀 Debian 简体中文完成。输入「Debian」或 debian-cn 进入。' \
   || echo '⚠ locale 设置失败，可稍后重跑本脚本。'
 EOF_DEBIAN
@@ -5688,6 +5906,10 @@ log_dir="$HOME/.config/yomu-termux/logs"; mkdir -p "$log_dir"
 repair_run_log="$log_dir/$(date +%Y%m%d-%H%M%S)-补回组件.log"
 exec > >(tee -a "$repair_run_log") 2>&1
 echo "🎀 本次补回日志：$repair_run_log"
+# v8.2.4 补回顺序：Alpine 先行（小而快）→ aider 立即走 Alpine Python 3.12 → Debian → 其余
+sorted_file="$(mktemp)"
+awk -F'|' '{ p=3; if ($3=="Alpine") p=0; else if ($3=="编程代理aider") p=1; else if ($3 ~ /^Debian/) p=2; print p"|"NR"|"$0 }' "$failure_file" | sort -t'|' -k1,1n -k2,2n | cut -d'|' -f3- > "$sorted_file"
+echo "🎀 补回顺序：Alpine → aider → Debian → 其余（任一发行版成功 aider 即有路）。"
 while IFS='|' read -r status kind name reason next_step; do
   case "$status" in
     失败|跳过) ;;
@@ -5764,7 +5986,8 @@ while IFS='|' read -r status kind name reason next_step; do
     printf '%s|%s|%s|%s|%s\n' "$status" "$kind" "$name" "补回未成功：$clean_reason（真实尾行：$(tail -n 5 "$repair_run_log" | tr '\n|' ' ⏎ ' | cut -c1-600)；日志：$repair_run_log）" "$next_step" >> "$tmp_file"
     echo "⚠ 仍未补回，已保留在清单：$name"
   fi
-done < "$failure_file"
+done < "$sorted_file"
+rm -f "$sorted_file"
 cp "$failure_file" "$failure_file.bak-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
 mv "$tmp_file" "$failure_file"
 echo "🎀 补回完成：成功 $repaired 项，仍剩余 $remaining 项。"
@@ -5854,9 +6077,169 @@ case "$alias_name" in
      echo '体积量级：Alpine 约10MB、Ubuntu/Debian 约100MB、Fedora 约230MB、Kali GB量级；装桌面再加 0.5–3GB。'
      exit 1 ;;
 esac
+# ===== v8.2.4 硬链接根治：Debian/Alpine 共用大陆 lxc 镜像 + 无硬链接解包 =====
+# 真机根因：安卓文件系统不许硬链接，tar 解包 rootfs 时
+# 「Cannot hard link to './usr/bin/perl': Permission denied」整包失败。
+# 实测 GNU tar --hard-dereference 只影响打包、解包仍建硬链接，故两遍法：
+# 先列出硬链接成员并排除解包，再逐个把目标文件复制成独立副本（内容一致、
+# inode 独立）；设备节点跳过、目录权限延迟恢复、符号链接原样保留。
+_yomu_strip_rel() { # $1=成员路径 $2=strip 层数 → 输出 dest 内相对路径
+  local p="$1" n="$2"
+  p="${p#./}"
+  while [ "$n" -gt 0 ]; do
+    case "$p" in */*) p="${p#*/}" ;; *) p='' ;; esac
+    n=$((n - 1))
+  done
+  printf '%s' "$p"
+}
+_yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
+  local cache="$1" dest="$2" strip="$3" log_file="$4"
+  local pairs excludes name target rel_name rel_target progress guard
+  pairs="$(mktemp)"; excludes="$(mktemp)"
+  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
+  rm -rf "$dest"; mkdir -p "$dest"
+  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+       --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
+       -xf "$cache" -C "$dest" 2>"$log_file"; then
+    # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
+    if command -v proot >/dev/null 2>&1; then
+      rm -rf "$dest"; mkdir -p "$dest"
+      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+        --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
+    else
+      rm -f "$pairs" "$excludes"; return 1
+    fi
+  fi
+  # 硬链接成员逐个复制成独立副本（链式硬链接多轮直到无进展）
+  guard=0
+  while [ -s "$pairs" ] && [ "$guard" -lt 10 ]; do
+    guard=$((guard + 1)); progress=0
+    local rest; rest="$(mktemp)"
+    while IFS='|' read -r name target; do
+      [ -n "$name" ] || continue
+      rel_name="$(_yomu_strip_rel "$name" "$strip")"
+      rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
+        mkdir -p "$dest/$(dirname "$rel_name")"
+        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+      else
+        printf '%s|%s\n' "$name" "$target" >> "$rest"
+      fi
+    done < "$pairs"
+    mv "$rest" "$pairs"
+    [ "$progress" -eq 1 ] || break
+  done
+  if [ -s "$pairs" ]; then
+    echo "✗ 硬链接副本补齐失败，剩余：$(head -n 5 "$pairs" | tr '\n' ' ')" >> "$log_file"
+    rm -f "$pairs" "$excludes"; return 1
+  fi
+  rm -f "$pairs" "$excludes"
+  return 0
+}
+_yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提示 → 打印 cache|sha
+  local base="$1" label="$2" cache_name="$3" hint="$4"
+  local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
+  mkdir -p "$cache_dir"
+  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
+  [ -n "$latest" ] || return 1
+  url="$base/$latest/rootfs.tar.xz"
+  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  [ -n "$sha" ] || return 1
+  cache="$cache_dir/$cache_name"
+  echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
+  if command -v aria2c >/dev/null 2>&1; then
+    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+  else
+    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+  fi
+  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+    echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
+    rm -f "$cache"; return 1
+  fi
+  echo "✓ $label rootfs SHA-256 校验通过。" >&2
+  printf '%s|%s\n' "$cache" "$sha"
+}
+_yomu_distro_dest() { printf '%s/var/lib/proot-distro/installed-rootfs/%s' "${PREFIX:-/data/data/com.termux/files/usr}" "$1"; }
+_yomu_distro_exec() { # $1=别名 其余=容器内命令；手动解包走 proot 直登，否则 proot-distro login
+  local alias_name="$1"; shift
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -f "$HOME/.config/yomu-termux/$alias_name-manual-login" ] && [ -d "$dest" ]; then
+    HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root "$@"
+  else
+    proot-distro login "$alias_name" -- "$@"
+  fi
+}
+_yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓存名 $5=关键文件 $6=shell $7=体积提示
+  local alias_name="$1" label="$2" lxc_rel="$3" cache_name="$4" key_file="$5" shell_path="$6" hint="$7"
+  local log_file; log_file="$(mktemp)"
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -e "$dest/$key_file" ]; then
+    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
+    rm -f "$log_file"; return 0
+  fi
+  local cache='' cache_sha='' src_label='' out=''
+  if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='清华TUNA lxc镜像'
+  elif out="$(_yomu_lxc_fetch "https://mirrors.nju.edu.cn/lxc-images/images/$lxc_rel" "南大NJU lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
+    if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+      command cat "$log_file"; rm -f "$log_file"
+      echo "✓ $label 已从官方源安装。"
+      return 0
+    fi
+    command cat "$log_file"
+    echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    rm -f "$log_file"; return 1
+  fi
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段（无硬链接解包）……"
+  # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
+       timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+    command cat "$log_file"; rm -f "$log_file"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
+    echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
+    return 0
+  fi
+  command cat "$log_file"
+  echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
+  if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
+    rm -f "$dest/etc/resolv.conf"
+    printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
+    mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
+    # 完整性验证：关键文件 + proot 直登 uname/id
+    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && grep -q 'yomu-distro-ok' "$log_file"; then
+      mkdir -p "$HOME/.config/yomu-termux"
+      printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
+      echo "✓ $label 手动解包完成且 proot 直登验证通过（源：$src_label；$(grep 'yomu-distro-ok' "$log_file" | tail -n 1)）。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "✗ $label 解包完成但完整性/直登验证失败（关键文件 $key_file；尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+  else
+    echo "✗ $label 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
+  fi
+  rm -rf "$dest"; rm -f "$log_file"; return 1
+}
+install_alpine_rootfs() {
+  # Alpine 3.22：apk python3 为 3.12.x，aider 的 Python<3.13 路径靠它，先行落地
+  _yomu_install_lxc_distro alpine Alpine 'alpine/3.22/arm64/default' alpine-lxc-rootfs.tar.xz sbin/apk /bin/sh '约 3.6MB'
+}
+install_debian_rootfs() {
+  _yomu_install_lxc_distro debian Debian 'debian/trixie/arm64/default' debian-lxc-rootfs.tar.xz usr/bin/perl /bin/bash '约 90MB'
+}
+
 command -v proot-distro >/dev/null 2>&1 || timeout -k 10 900 pkg install -y proot-distro || { echo '✗ proot-distro 安装失败。'; exit 1; }
 echo "🎀 星云仪式：安装发行版 $alias_name（rootfs 下载，大陆网络可能慢，失败可重跑）……"
-if proot-distro login "$alias_name" -- true >/dev/null 2>&1; then
+if [ "$alias_name" = alpine ] && install_alpine_rootfs; then
+  echo "✓ Alpine 已安装（大陆 lxc 镜像 + 无硬链接解包）。"
+elif [ "$alias_name" = debian ] && install_debian_rootfs; then
+  echo "✓ Debian 已安装（大陆 lxc 镜像 + 无硬链接解包）。"
+elif _yomu_distro_exec "$alias_name" true >/dev/null 2>&1; then
   echo "✓ $alias_name 已安装，跳过下载。"
 elif timeout -k 10 900 proot-distro install "$alias_name"; then
   echo "✓ $alias_name 已安装（别名方式）。"
@@ -6074,6 +6457,70 @@ fail_list="$HOME/.config/yomu-termux/安装失败清单.txt"
 # 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
 # 路径二（兜底）：Termux 原生 uv（官方 main 源有 uv 包）隔离——但 uv 托管的 CPython 是
 # glibc 版、原生 Bionic 跑不了，兜底实际靠 uv 发现的系统解释器；两路都失败透传双路尾行。
+_yomu_distro_dest() { printf '%s/var/lib/proot-distro/installed-rootfs/%s' "${PREFIX:-/data/data/com.termux/files/usr}" "$1"; }
+_yomu_distro_exec() { # $1=别名 其余=容器内命令；手动解包走 proot 直登，否则 proot-distro login
+  local alias_name="$1"; shift
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -f "$HOME/.config/yomu-termux/$alias_name-manual-login" ] && [ -d "$dest" ]; then
+    HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root "$@"
+  else
+    proot-distro login "$alias_name" -- "$@"
+  fi
+}
+_yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓存名 $5=关键文件 $6=shell $7=体积提示
+  local alias_name="$1" label="$2" lxc_rel="$3" cache_name="$4" key_file="$5" shell_path="$6" hint="$7"
+  local log_file; log_file="$(mktemp)"
+  local dest; dest="$(_yomu_distro_dest "$alias_name")"
+  if [ -e "$dest/$key_file" ]; then
+    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
+    rm -f "$log_file"; return 0
+  fi
+  local cache='' cache_sha='' src_label='' out=''
+  if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='清华TUNA lxc镜像'
+  elif out="$(_yomu_lxc_fetch "https://mirrors.nju.edu.cn/lxc-images/images/$lxc_rel" "南大NJU lxc $label" "$cache_name" "$hint")"; then
+    cache="${out%%|*}"; cache_sha="${out##*|}"; src_label='南大NJU lxc镜像'
+  else
+    echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
+    if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+      command cat "$log_file"; rm -f "$log_file"
+      echo "✓ $label 已从官方源安装。"
+      return 0
+    fi
+    command cat "$log_file"
+    echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    rm -f "$log_file"; return 1
+  fi
+  echo "✓ 下载阶段成功（源：$src_label），进入安装阶段（无硬链接解包）……"
+  # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
+  if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
+       timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
+    command cat "$log_file"; rm -f "$log_file"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
+    echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
+    return 0
+  fi
+  command cat "$log_file"
+  echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
+  if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
+    rm -f "$dest/etc/resolv.conf"
+    printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
+    mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
+    # 完整性验证：关键文件 + proot 直登 uname/id
+    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && grep -q 'yomu-distro-ok' "$log_file"; then
+      mkdir -p "$HOME/.config/yomu-termux"
+      printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
+      echo "✓ $label 手动解包完成且 proot 直登验证通过（源：$src_label；$(grep 'yomu-distro-ok' "$log_file" | tail -n 1)）。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "✗ $label 解包完成但完整性/直登验证失败（关键文件 $key_file；尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-400)）"
+  else
+    echo "✗ $label 解包失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
+  fi
+  rm -rf "$dest"; rm -f "$log_file"; return 1
+}
 install_aider() {
   local log_file; log_file="$(mktemp)"
   local py_minor=99
@@ -6087,12 +6534,43 @@ install_aider() {
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Debian/Alpine/原生 uv）……"
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Alpine 先行/Debian/原生 uv）……"
   local debian_tail='' native_tail=''
-  # 路径一：Debian + uv Python 3.12
+  # 路径一（先行可靠）：Alpine 先行安装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
+  local alpine_tail=''
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
+    echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
+    if _yomu_distro_exec alpine sh -lc '
+      set -e
+      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
+      apk --timeout 30 update
+      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
+      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
+      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
+      "$HOME/.local/bin/aider" --version
+    ' > "$log_file" 2>&1; then
+      command cat "$log_file"
+      mkdir -p "$HOME/.local/bin"
+      printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
+        'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine"' \
+        'if [ -f "$HOME/.config/yomu-termux/alpine-manual-login" ]; then HOME=/root exec proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /root/.local/bin/aider "$@"; fi' \
+        'exec proot-distro login alpine -- /root/.local/bin/aider "$@"' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径一 Alpine Python 3.12 + uv），命令 aider 可用。"
+      rm -f "$log_file"; return 0
+    fi
+    command cat "$log_file"
+    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
+    echo "⚠ 路径一 Alpine 失败（尾行：$alpine_tail），试路径三……"
+  else
+    alpine_tail='proot Alpine 尚未安装'
+    echo "⚠ 路径一跳过：Alpine 未装，试路径三……"
+  fi
+  # 路径二：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
-    echo "✦ 路径一：proot Debian 内 uv 指定 Python 3.12……"
-    if proot-distro login debian -- bash -lc '
+    echo "✦ 路径二：proot Debian 内 uv 指定 Python 3.12……"
+    if _yomu_distro_exec debian bash -lc '
       set -e
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq
@@ -6106,45 +6584,20 @@ install_aider() {
     ' > "$log_file" 2>&1; then
       command cat "$log_file"
       mkdir -p "$HOME/.local/bin"
-      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login debian -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
+        'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"' \
+        'if [ -f "$HOME/.config/yomu-termux/debian-manual-login" ]; then HOME=/root exec proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -b "$HOME:/root/home-termux" -w /root /root/.local/bin/aider "$@"; fi' \
+        'exec proot-distro login debian -- /root/.local/bin/aider "$@"' > "$HOME/.local/bin/aider"
       chmod +x "$HOME/.local/bin/aider"
-      echo "✓ aider 已隔离安装（路径一 Debian + Python 3.12），命令 aider 可用。"
+      echo "✓ aider 已隔离安装（路径二 Debian + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
     debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    echo "⚠ 路径一失败（尾行：$debian_tail），试下一路径……"
+    echo "⚠ 路径二失败（尾行：$debian_tail），试下一路径……"
   else
     debian_tail='proot Debian 尚未安装'
-    echo "⚠ 路径一跳过：Debian 未装（先「补回组件」补 Debian 成功率最高），试下一路径……"
-  fi
-  # 路径二（可靠）：Alpine 已默认装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
-  local alpine_tail=''
-  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
-    echo "✦ 路径二：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if proot-distro login alpine -- sh -lc '
-      set -e
-      sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
-      apk --timeout 30 update
-      apk --timeout 60 add --no-cache python3 py3-pip uv git curl ca-certificates bash
-      python3 -c "import sys; assert sys.version_info[:2] < (3,13), sys.version"
-      export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
-      uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
-      "$HOME/.local/bin/aider" --version
-    ' > "$log_file" 2>&1; then
-      command cat "$log_file"
-      mkdir -p "$HOME/.local/bin"
-      printf '#!/data/data/com.termux/files/usr/bin/bash\nexec proot-distro login alpine -- "$HOME/.local/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
-      chmod +x "$HOME/.local/bin/aider"
-      echo "✓ aider 已隔离安装（路径二 Alpine Python 3.12 + uv），命令 aider 可用。"
-      rm -f "$log_file"; return 0
-    fi
-    command cat "$log_file"
-    alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
-    echo "⚠ 路径二 Alpine 失败（尾行：$alpine_tail），试路径三……"
-  else
-    alpine_tail='proot Alpine 尚未安装'
-    echo "⚠ 路径二跳过：Alpine 未装，试路径三……"
+    echo "⚠ 路径二跳过：Debian 未装，试下一路径……"
   fi
   # 路径三：Termux 原生 uv（官方 main 源）隔离
   echo "✦ 路径三：Termux 原生 uv 隔离……"
@@ -6163,8 +6616,8 @@ install_aider() {
   else
     native_tail='原生 uv 安装失败'
   fi
-  echo "✗ aider 三路径均失败。路径一（Debian）尾行：$debian_tail；路径二（Alpine）尾行：$alpine_tail；路径三（原生 uv）尾行：$native_tail"
-  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Debian 后重跑。"
+  echo "✗ aider 三路径均失败。路径一（Alpine）尾行：$alpine_tail；路径二（Debian）尾行：$debian_tail；路径三（原生 uv）尾行：$native_tail"
+  echo "ℹ 说明：uv 托管 CPython 为 glibc 版、Termux 原生 Bionic 跑不了，路径二多半在此折戟；可靠路径是补好 Alpine 后重跑（补回组件已按 Alpine→aider→Debian 顺序）。"
   rm -f "$log_file"; return 1
 }
 
@@ -6334,14 +6787,32 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：待机安稳版 v8.2.3 主安装器（完整包含 v8.2.2，版本 8.2.3）
+- `yomu-termux-install.sh`：硬链接根治版 v8.2.4 主安装器（完整包含 v8.2.3，版本 8.2.4）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
 
-## v8.2.3 待机安稳版（真机跳闪根治，本地待发布）
+## v8.2.4 硬链接根治版（Debian/Alpine/aider 真机根治）
+- 真机根因：安卓文件系统不许硬链接，tar 解包 Debian rootfs 撞
+  「Cannot hard link to './usr/bin/perl': Permission denied」整包失败；
+  Alpine 此前单靠 proot-distro 官方 GitHub 下载未装上，aider 三路径连带全灭。
+- 解包两遍法：先列出硬链接成员并排除解包，再逐个复制成独立副本（内容一致、
+  inode 独立；实测 --hard-dereference 解包仍建硬链接，故不单靠它）；设备节点
+  跳过、目录权限延迟恢复、符号链接保留，proot --link2symlink 解包兜底。
+- Debian/Alpine 共用大陆 lxc 镜像下载+SHA256SUMS 校验+无硬链接解包+proot
+  直登逻辑：Alpine 3.22 arm64（清华/南大 lxc，约 3.6MB）与 Debian trixie
+  arm64（约 90MB）；完整性验证关键文件（Alpine /sbin/apk、Debian
+  /usr/bin/perl 与 /bin/sh）+ 直登 uname/id，失败尾行内嵌清单。
+- 首页数据根治（真机样本）：储存 df -P 单行+折行/人类格式多路解析不再假 0；
+  电池 sysfs 多路径+Termux:API+dumpsys 兜底；局域网 ip/ifconfig/hostname 多路
+  取私网；运行时间 /proc/uptime+/proc/stat btime 兜底；今日守护文案完整不截断。
+- 安装顺序：Alpine 先行，成功后 aider 立即走 Alpine Python 3.12+uv 落地，
+  Debian 随后；补回组件同序（Alpine→aider→Debian→其余），任一发行版成功
+  aider 即有路。入口「Alpine」「Debian」与 aider 包装感知手动直登标记。
+
+## v8.2.3 待机安稳版（真机跳闪根治）
 - 根因清单：星云时钟每秒整屏清屏重画+星点漂移生灭+流星+秒级日期行；默认轮换含
   cmatrix/星雨/管道/水族馆/盆景/彩虹猫/好莱坞等高闪场景；黑屏呼吸/棋盘刷新/
   系统亮度压低的可见跳变；旧 standby.conf 迁移只命中精确旧值；zsh 循环内重复

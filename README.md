@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.2.3 待机安稳版 / Calm-Standby Edition · Latest
+## v8.2.4 硬链接根治版 / Hardlink-Fix Edition · Latest
+
+Debian/Alpine/aider + 首页数据真机根治：安卓不许硬链接导致 tar 解包 rootfs 整包失败，改两遍法（硬链接成员排除解包后逐个复制成独立副本）；Debian/Alpine 共用大陆 lxc 镜像（清华主南大备，SHA256SUMS 校验）+ 无硬链接解包 + proot 直登验证；安装与补回顺序 Alpine→aider→Debian，aider 走 Alpine Python 3.12+uv 立即落地；首页储存/电池/局域网/运行时间多路解析兜底不再假 0/未知，守护文案完整。Real-device fixes: two-pass hardlink-free rootfs extraction for Android's no-hardlink filesystem; Debian/Alpine share mainland lxc mirrors with checksum verification and direct-login checks; Alpine-first order so aider lands on Python 3.12 immediately; home storage/battery/LAN/uptime multi-path parsing with no fake zeros.
+
+## v8.2.3 待机安稳版 / Calm-Standby Edition
 
 三修合一（真机反馈根治）：待机跳闪根治（增量重绘、安稳场景默认轮换、calm=1 安稳模式、旧配置迁移全覆盖）；Debian/aider 根治（补 PD_OVERRIDE_TARBALL_SHA256、大陆 lxc 镜像+gh-proxy 加速源、手动解包 proot 直登兜底、aider Alpine 第三路径、失败清单内嵌真实尾行+「导出诊断」）；首页仪式重做（原创星云主视觉、五神按日守护、时段问候、单栏系统卡零折行、真实剩余储存、四档宽度自适应）。Three real-device fixes: standby flicker eliminated (incremental redraw, calm scenes/mode, full config migration); Debian/aider fixed (tarball SHA override, mainland mirrors, direct-login fallback, Alpine aider path, embedded error tails); home-screen ritual rebuilt (original nebula artwork, daily guardian, single-column card, zero wrapping at four widths).
 
