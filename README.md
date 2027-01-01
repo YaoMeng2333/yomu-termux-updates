@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.3.0 全安装器彻查版 / Full Installer Deep Audit · Latest
+## v9.4.0 运行时自检版 / Runtime Self-Check · Latest
+
+安装器自带自检：启动全检十项（终端宽度/tty/储存多路/大陆镜像可达/锁残留/孤儿进程/dpkg 状态/配置完整性/脚本语法/版本一致），异常自动修复（失效锁回收/.zshenv PATH 补齐/dpkg 半配置修复）或降级（窄屏短文案/非 tty 关仪式/离线继续/储存守卫），绝不整停；阶段间轻检一行汇总；中文命令「安装器自检」随时可跑，结果落盘 selfcheck-latest.txt。Runtime self-check: 10-point startup check, auto-repair or degradation, per-stage light checks, 安装器自检 anytime, results persisted.
+
+## v9.3.0 全安装器彻查版 / Full Installer Deep Audit
 
 全安装器逐段审计同类缺陷全量修复：日志尾行 41 处、离线总闸、换源/逐包预算、全量升级免白等修复、心跳仪表盘免 fork、窄屏短行、日志轮转、.zshrc 原子写入、内嵌助手 stdin /dev/null+递归杀树、rootfs 路径穿越守卫、全域超时。Full-installer deep audit: log tail everywhere, offline gate, retry budgets, fork-free heartbeat, atomic config writes, stdin/kill-tree fixes in embedded helpers, traversal guard, timeouts everywhere. Verified at 40 columns.
 

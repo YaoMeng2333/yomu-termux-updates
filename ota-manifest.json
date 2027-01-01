@@ -1,10 +1,10 @@
 {
-  "version": "9.3.0",
+  "version": "9.4.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "52bc4ec86782d6f7eb2f74abb982f8b67fa2a289d79af29d0a55794a960d3f38",
-  "size": 1856350,
-  "changelog_zh": "v9.3.0 全安装器彻查版：序言/备份/选源/包组/配置/首页/待机/OTA/失败清单/终幕逐段审计，同类缺陷全量修复。日志全量 cat 41 处改尾行；离线总闸补齐发行版/酒馆/aider/插件/字体/代理；换源最多 2 个可达源 120 秒预算；包组逐包 1800 秒总闸；全量升级先查待升级再修复。心跳/仪表盘免 fork 子进程风暴、窄屏短行、看门狗失效锁识别、日志轮转。.zshrc/字体原子写入，中断保留诊断日志。内嵌 zshrc/补回组件超时助手 stdin /dev/null 防挂起+递归杀进程树；rootfs 解包超时与路径穿越守卫；chafa/getprop/du/find/pip/OTA/待机/解压/rsync 全加超时；compinit 缓存快路径。40 列模拟通过。老版本直跳。",
-  "changelog_en": "v9.3.0 Full Installer Deep Audit: every stage audited, same-class defects fixed everywhere. Log tail at 41 sites; offline gate for distro/tavern/aider/plugins/font/agents; mirror-switch and per-group retry budgets; skip redundant dpkg repair; fork-free heartbeat/dashboard, narrow-screen dashboard, stale watchdog owner, log rotation; atomic .zshrc/font writes; stdin /dev/null + recursive kill in embedded helpers; rootfs traversal guard; timeouts across chafa/getprop/du/find/pip/OTA/standby/extract/rsync; compinit cache. Verified at 40 columns. Direct upgrade from old versions.",
+  "sha256": "1f0cc9e15d079e2779f5e6731672fceed037fa6da0904456f8a14baf5cc3a1f4",
+  "size": 1873072,
+  "changelog_zh": "v9.4.0 运行时自检版：安装器自带自检。启动全检十项——终端宽度/tty/Termux环境/储存多路读取/大陆镜像可达（探InRelease每源3秒）/锁残留/孤儿进程/dpkg状态/配置完整性/脚本语法（bash -n+zsh -n）/版本一致，另加系统负载预警。异常自动修复：失效心跳锁与OTA检查锁回收、.zshenv非交互PATH补齐、dpkg半配置自动修复（120秒封顶）；或降级：窄屏极短文案、非tty关仪式、镜像全挂离线继续配置、储存不足守卫跳重型层。自检绝不整停安装，中文逐项报告。阶段间轻检：每阶段转场后查锁/储存/孤儿，一行短汇总不刷屏。中文命令「安装器自检」（yomu-selfcheck）随时可跑，含Widget快捷方式；结果落盘selfcheck-latest.txt与logs/selfcheck-时间.txt。模拟注入故障（失效锁/镜像全挂/dpkg半配置/配置缺失/版本不一致）全部抓获并修复/降级。老版本直跳。",
+  "changelog_en": "v9.4.0 Runtime Self-Check: the installer checks itself. 10-point startup check — terminal width, tty, Termux env, multi-path storage, mainland mirror reachability (InRelease probe, 3s each), stale locks, orphan processes, dpkg state, config integrity, script syntax (bash -n + zsh -n), version consistency, plus load warning. Auto-repair: stale heartbeat/OTA locks reclaimed, .zshenv PATH completed, dpkg half-configured packages repaired (120s cap); or graceful degradation: narrow-screen short copy, no-tty ritual off, offline-continue when mirrors unreachable, storage guard skips heavy layers. Never blocks installation. Light per-stage checks after every transition. Chinese command 安装器自检 (yomu-selfcheck) anytime with Widget shortcut; results persisted to selfcheck-latest.txt. Fault-injection simulation passed. Direct upgrade from old versions.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:50:00+08:00"
+  "published_at": "2027-01-01T10:55:00+08:00"
 }

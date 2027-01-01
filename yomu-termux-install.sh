@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.3.0 全安装器彻查版（完整包含 v1-v9.2.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.4.0 运行时自检版（完整包含 v1-v9.3.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.3.0"
+YOMU_VERSION="9.4.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -332,6 +332,7 @@ section() {
   ritual_whisper
   ritual_dashboard
   yomu_beat_release
+  yomu_selfcheck_stage
 }
 yomu_kill_tree() {
   # $1=pid $2=信号。递归杀全部后代：旧版只杀直系子进程，apt http 方法/dpkg
@@ -467,6 +468,156 @@ yomu_module_register() {
 yomu_arch_banner() {
   printf "${cyan}✦ 架构 v9.1：统一执行层（超时/心跳/日志/隔离）· 阶段状态机 · 模块注册表 · 包层/配置层分离${reset}\n"
 }
+# ===== v9.4.0 运行时自检引擎：安装器自带自检，启动全检+阶段间轻检 =====
+# 妖夢指令：「咱们可是安装器啊！运行时自检能力难道不是必须的吗？」
+# 启动自检十项：终端宽度/tty/储存多路/网络镜像可达/锁残留/孤儿进程/
+# dpkg 状态/配置完整性/脚本语法/版本一致。异常自动修复（失效锁回收、
+# .zshenv PATH 补齐、dpkg 半配置修复）或降级（窄屏短文案、非 tty 关
+# 仪式、网络全挂离线继续、储存不足守卫跳重型层），中文报告逐项落盘
+# selfcheck-latest.txt + logs/selfcheck-*.txt。自检绝不整停安装。
+YOMU_SELFCHECK_FILE="$config_dir/selfcheck-latest.txt"
+YOMU_SC_OK=0; YOMU_SC_WARN=0; YOMU_SC_FAIL=0; YOMU_SC_FIXED=0
+YOMU_SC_LINES=""
+yomu_sc_line() {
+  # $1=✓/⚠/✗/🔧 $2=中文说明。计数+收集落盘+即时中文报告（单行不刷屏）。
+  case "$1" in
+    ✓) YOMU_SC_OK=$((YOMU_SC_OK + 1)) ;;
+    ⚠) YOMU_SC_WARN=$((YOMU_SC_WARN + 1)) ;;
+    ✗) YOMU_SC_FAIL=$((YOMU_SC_FAIL + 1)) ;;
+    🔧) YOMU_SC_FIXED=$((YOMU_SC_FIXED + 1)) ;;
+  esac
+  YOMU_SC_LINES="${YOMU_SC_LINES}$1 $2
+"
+  printf '  %s %s\n' "$1" "$2"
+}
+yomu_selfcheck() {
+  # $1=时机（启动/手动）。全量十项自检，自动修复或降级，中文报告落盘。
+  local _when="${1:-启动}" _kb _gb _cols _pid _f _v _audit _reach="" _m _load _rest
+  YOMU_SC_OK=0; YOMU_SC_WARN=0; YOMU_SC_FAIL=0; YOMU_SC_FIXED=0; YOMU_SC_LINES=""
+  mkdir -p "$config_dir/logs" 2>/dev/null || true
+  printf "${cyan}✦ 安装器运行时自检（%s）· v%s · 万物归一，一即万物${reset}\n" "$_when" "$YOMU_VERSION"
+  # ① 终端宽度
+  _cols="${YOMU_COLS_CACHE:-40}"
+  if [ "$_cols" -ge 36 ]; then yomu_sc_line ✓ "终端宽度 ${_cols} 列（心跳文案按此截断，绝不折行刷屏）"
+  else yomu_sc_line ⚠ "终端宽度仅 ${_cols} 列（极窄屏，降级极短文案渲染）"; fi
+  # ② tty
+  if [ -t 0 ] && [ -t 1 ]; then yomu_sc_line ✓ "tty 正常（交互终端，仪式动画可用）"
+  else yomu_sc_line ⚠ "非 tty 运行（降级：关仪式动画，稀疏日志，不读键等待）"; fi
+  # ③ Termux 环境
+  if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-/nonexistent}" ]; then yomu_sc_line ✓ "Termux 环境正常（PREFIX 存在）"
+  else yomu_sc_line ✗ "未检测到 Termux PREFIX（请在 Termux 里运行）"; fi
+  # ④ 储存多路读取
+  _kb="$(ritual_free_space)"; case "$_kb" in ''|*[!0-9]*) _kb=0 ;; esac
+  _gb=$(( _kb / 1024 / 1024 ))
+  if [ "$_kb" -le 0 ]; then yomu_sc_line ⚠ "剩余储存五路读取全失败（降级：存储守卫按未知处理，重型层谨慎跳过）"
+  elif [ "$_gb" -lt 3 ]; then yomu_sc_line ⚠ "剩余储存约 ${_gb}GB（不足 3GB，重型层将按守卫跳过记清单）"
+  else yomu_sc_line ✓ "剩余储存约 ${_gb}GB（多路读取真实数值）"; fi
+  # ⑤ 网络镜像可达（大陆镜像探 InRelease 小文件，每源 3 秒封顶，任一可达即过）
+  if command -v curl >/dev/null 2>&1; then
+    for _m in "清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main" \
+              "北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main" \
+              "中科大USTC|https://mirrors.ustc.edu.cn/termux/termux-main"; do
+      if timeout 4 curl -fsI --connect-timeout 2 --max-time 3 "${_m#*|}/dists/stable/InRelease" >/dev/null 2>&1; then
+        _reach="${_m%%|*}"; break
+      fi
+    done
+    if [ -n "$_reach" ]; then yomu_sc_line ✓ "网络镜像可达（${_reach}，大陆源优先）"
+    else yomu_sc_line ⚠ "三大陆镜像暂不可达（降级：选源阶段全量探测，全挂则离线继续配置不整停）"; fi
+  else
+    yomu_sc_line ⚠ "curl 未安装（降级：选源探测受限，包阶段将先补装）"
+  fi
+  # ⑥ 锁残留（失效自动回收，活锁不碰）
+  if [ -f "$YOMU_BEAT_OWNER_FILE" ]; then
+    _pid="$(cat "$YOMU_BEAT_OWNER_FILE" 2>/dev/null)"
+    case "$_pid" in ''|*[!0-9]*) rm -f "$YOMU_BEAT_OWNER_FILE"; yomu_sc_line 🔧 "心跳 owner 锁残留（内容损坏）已自动回收" ;;
+      *) if [ "$_pid" != "$$" ] && ! kill -0 "$_pid" 2>/dev/null; then
+           rm -f "$YOMU_BEAT_OWNER_FILE"; yomu_sc_line 🔧 "心跳 owner 失效锁（PID $_pid 已亡）已自动回收"
+         else yomu_sc_line ✓ "心跳 owner 锁正常（唯一输出源）"; fi ;;
+    esac
+  else yomu_sc_line ✓ "心跳 owner 锁无残留"; fi
+  if [ -d "$config_dir/.ota-check.lock" ]; then
+    if [ -n "$(find "$config_dir/.ota-check.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+      rm -rf "$config_dir/.ota-check.lock"; yomu_sc_line 🔧 "OTA 检查失效锁（超 10 分钟）已自动回收"
+    else yomu_sc_line ✓ "OTA 检查锁在位（疑似检查中，不碰）"; fi
+  else yomu_sc_line ✓ "OTA 检查锁无残留"; fi
+  if [ "${YOMU_LOCK_OWNED:-0}" -eq 1 ]; then yomu_sc_line ✓ "安装锁由本进程持有（防双开）"
+  elif [ -d "${YOMU_LOCK_DIR:-/nonexistent}" ]; then yomu_sc_line ⚠ "安装锁目录存在但非本进程持有（双开风险，留意）"
+  else yomu_sc_line ✓ "安装锁无残留"; fi
+  # ⑦ 孤儿进程（他人 apt/dpkg 在跑只报告不杀，防误伤用户进程）
+  _pid=""
+  for _f in apt apt-get dpkg pkg; do
+    _pid="$_pid $(pgrep -x "$_f" 2>/dev/null | grep -vx "$$" | head -n 3 | tr '\n' ' ')"
+  done
+  _pid="$(printf '%s' "$_pid" | tr -s ' ')"
+  if [ -n "${_pid# }" ] && [ "$_pid" != " " ]; then
+    yomu_sc_line ⚠ "检测到包管理进程在跑（PID:${_pid}，疑似孤儿/另一会话；不误杀，包阶段超时熔断隔离）"
+  else yomu_sc_line ✓ "无孤儿包管理进程（apt/dpkg 锁干净）"; fi
+  # ⑧ dpkg 状态（半配置自动修复一次，失败降级记清单）
+  if command -v dpkg >/dev/null 2>&1; then
+    _audit="$(timeout 10 dpkg --audit 2>/dev/null | head -n 5)"
+    if [ -z "$_audit" ]; then yomu_sc_line ✓ "dpkg 状态干净（无半配置包）"
+    else
+      yomu_sc_line ⚠ "dpkg 有半配置包，自动修复中（dpkg --configure -a，120 秒封顶）"
+      if timeout 120 dpkg --configure -a </dev/null >/dev/null 2>&1 && [ -z "$(timeout 10 dpkg --audit 2>/dev/null | head -n 1)" ]; then
+        yomu_sc_line 🔧 "dpkg 半配置已自动修复干净"
+      else
+        yomu_sc_line ✗ "dpkg 半配置自动修复未清（降级：包阶段全量升级再修，失败记清单）"
+      fi
+    fi
+  else yomu_sc_line ⚠ "dpkg 不在 PATH（非 Termux 或环境异常，降级跳过）"; fi
+  # ⑨ 配置完整性（缺失由本次安装补写，.zshenv PATH 立即自动补齐）
+  for _f in "$HOME/.zshrc" "$HOME/.zshenv" "$config_dir/ota.conf" "$config_dir/standby.conf" "$config_dir/version.txt"; do
+    if [ -f "$_f" ]; then yomu_sc_line ✓ "配置存在：${_f##*/}"
+    else yomu_sc_line ⚠ "配置缺失：${_f##*/}（本次安装将补写默认）"; fi
+  done
+  if ! grep -q 'Yōmu 非交互 PATH' "$HOME/.zshenv" 2>/dev/null; then
+    { printf '%s\n' '# Yōmu 非交互 PATH（v8.4.1：中文命令 wrapper 兜底，勿删）'
+      printf '%s\n' 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+    } >> "$HOME/.zshenv" 2>/dev/null && yomu_sc_line 🔧 ".zshenv 非交互 PATH 已自动补齐（中文命令非交互可用）"
+  else yomu_sc_line ✓ ".zshenv 非交互 PATH 完整"; fi
+  # ⑩ 脚本语法 + 版本一致
+  if timeout 15 bash -n "$0" 2>/dev/null; then yomu_sc_line ✓ "安装器脚本语法校验通过（bash -n）"
+  else yomu_sc_line ✗ "安装器脚本语法异常（文件可能下载截断，请重拉安装器）"; fi
+  if [ -f "$HOME/.zshrc" ] && command -v zsh >/dev/null 2>&1; then
+    if timeout 15 zsh -n "$HOME/.zshrc" 2>/dev/null; then yomu_sc_line ✓ ".zshrc 语法校验通过（zsh -n）"
+    else yomu_sc_line ⚠ ".zshrc 语法异常（本次安装原子写入新版，旧版有备份）"; fi
+  fi
+  _v="$(grep -E '^version=' "$config_dir/version.txt" 2>/dev/null | tail -n 1 | cut -d= -f2-)"
+  if [ -z "$_v" ]; then yomu_sc_line ⚠ "version.txt 无版本记录（本次安装将写入 v$YOMU_VERSION）"
+  elif [ "$_v" = "$YOMU_VERSION" ]; then yomu_sc_line ✓ "版本一致：已装 v$_v = 安装器 v$YOMU_VERSION"
+  else yomu_sc_line ⚠ "版本待升级：已装 v$_v → 安装器 v$YOMU_VERSION（原地升级）"; fi
+  # 系统负载（拖卡预警，心跳自动降频）
+  _load=0; read -r _load _rest < /proc/loadavg 2>/dev/null; _load="${_load%%.*}"
+  case "$_load" in ''|*[!0-9]*) _load=0 ;; esac
+  if [ "$_load" -ge 8 ]; then yomu_sc_line ⚠ "系统负载 $_load 偏高（心跳已降频节流，不拖卡 Android）"
+  else yomu_sc_line ✓ "系统负载 $_load 正常"; fi
+  # 汇总 + 落盘
+  printf "${cyan}✦ 自检汇总：✓ %s · ⚠ %s · ✗ %s · 🔧 自动修复 %s（异常已修复或降级，安装继续不整停）${reset}\n" \
+    "$YOMU_SC_OK" "$YOMU_SC_WARN" "$YOMU_SC_FAIL" "$YOMU_SC_FIXED"
+  { printf 'Yōmu 安装器运行时自检（%s）v%s %s\n' "$_when" "$YOMU_VERSION" "$(date '+%F %T')"
+    printf '%s' "$YOMU_SC_LINES"
+    printf '汇总：✓ %s · ⚠ %s · ✗ %s · 🔧 自动修复 %s\n' "$YOMU_SC_OK" "$YOMU_SC_WARN" "$YOMU_SC_FAIL" "$YOMU_SC_FIXED"
+  } > "$YOMU_SELFCHECK_FILE" 2>/dev/null || true
+  cp -f "$YOMU_SELFCHECK_FILE" "$config_dir/logs/selfcheck-$(date +%Y%m%d-%H%M%S).txt" 2>/dev/null || true
+  yomu_stage "运行时自检（$_when）" "完成 ✓$YOMU_SC_OK ⚠$YOMU_SC_WARN ✗$YOMU_SC_FAIL 🔧$YOMU_SC_FIXED"
+  return 0
+}
+yomu_selfcheck_stage() {
+  # 阶段间轻检：锁/储存/孤儿三项，只报异常+一行短汇总，绝不刷屏拖慢转场。
+  local _kb _note=""
+  if [ -f "$YOMU_BEAT_OWNER_FILE" ]; then
+    local _op; _op="$(cat "$YOMU_BEAT_OWNER_FILE" 2>/dev/null)"
+    case "$_op" in ''|*[!0-9]*) rm -f "$YOMU_BEAT_OWNER_FILE"; _note="${_note} 🔧回收失效心跳锁" ;;
+      *) if [ "$_op" != "$$" ] && ! kill -0 "$_op" 2>/dev/null; then rm -f "$YOMU_BEAT_OWNER_FILE"; _note="${_note} 🔧回收失效心跳锁"; fi ;;
+    esac
+  fi
+  _kb="$(ritual_free_space)"; case "$_kb" in ''|*[!0-9]*) _kb=0 ;; esac
+  if [ "$_kb" -gt 0 ] && [ $(( _kb / 1024 / 1024 )) -lt 2 ]; then _note="${_note} ⚠剩余储存不足2GB"; fi
+  if pgrep -x dpkg >/dev/null 2>&1 && [ -z "${YOMU_BG_PID:-}" ]; then _note="${_note} ⚠dpkg进程在跑"; fi
+  printf "${cyan}✦ 阶段自检：%s${reset}\n" "${_note:-锁✓ 储存✓ 孤儿✓}"
+  return 0
+}
+
 
 zh_error_hint() {
   # 英文原始报错保留尾行，此处配简体中文解释与下一步。
@@ -658,6 +809,7 @@ yomu_watchdog_start
 
 yomu_beat_acquire; ritual_opening; yomu_beat_release
 yomu_arch_banner
+yomu_selfcheck "启动"
 : > "$YOMU_REGISTRY_FILE" 2>/dev/null || true
 yomu_module_register "架构层" "统一执行层" "yomu_run 超时心跳日志隔离"
 yomu_module_register "架构层" "阶段状态机" "stage-state.txt 检查点续跑"
@@ -20707,7 +20859,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='9.3.0'
+YOMU_TERMUX_VERSION='9.4.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -22867,6 +23019,7 @@ alias gitcaidan='Git菜单'
   Git差异主题     git-delta-theme       delta 并排 diff 主题配置/状态
   配置迁移检查    config-migrate        老版本配置格式校验/备份/迁移
   深度诊断        deep-diagnose         启动日志/配置/命令/版本直跳深度自检
+  安装器自检      yomu-selfcheck        运行时自检：终端/储存/镜像/锁/孤儿/dpkg/配置/语法/版本
   插件管理        plugin-manager        插件列表/启用/禁用/自定义目录
   提示符主题      prompt-theme          主题图库预览/切换（五主题）
   别名包          alias-packs           git/通用别名包一键装卸
@@ -23998,6 +24151,68 @@ Git差异主题() {
   if [ -f "$_yomu_v88_dir/install-state.txt" ]; then echo "  ⚠ 安装状态：$(_yomu_cat "$_yomu_v88_dir/install-state.txt")（中断过可重跑 OTA更新 幂等续跑）"; warn=$((warn+1)); fi
   echo "  汇总：兼容 $ok 项，提醒 $warn 项"
 }
+
+安装器自检() {
+  # v9.4.0 运行时自检（随时可跑）：终端/tty/储存/镜像/锁/孤儿/dpkg/配置/语法/版本
+  local dir="$HOME/.config/yomu-termux" ok=0 warn=0 fail=0 fixed=0 lines="" kb gb pid f v audit reach="" m cols
+  mkdir -p "$dir/logs" 2>/dev/null
+  echo '🪐🎀 安装器运行时自检（万物归一，一即万物）'
+  _sc() { case "$1" in ✓) ok=$((ok+1));; ⚠) warn=$((warn+1));; ✗) fail=$((fail+1));; 🔧) fixed=$((fixed+1));; esac; lines="${lines}$1 $2
+"; echo "  $1 $2"; }
+  cols="${COLUMNS:-40}"; case "$cols" in ''|*[!0-9]*|0) cols=40 ;; esac
+  if [ "$cols" -ge 36 ]; then _sc ✓ "终端宽度 ${cols} 列"; else _sc ⚠ "终端极窄 ${cols} 列（短文案降级）"; fi
+  if [ -t 0 ] && [ -t 1 ]; then _sc ✓ 'tty 正常'; else _sc ⚠ '非 tty（仪式降级）'; fi
+  kb=0
+  if command -v stat >/dev/null 2>&1; then
+    local ab bs; read -r ab bs <<< "$(timeout 1 stat -f -c '%a %S' "$HOME" 2>/dev/null)"
+    case "${ab:-}" in ''|*[!0-9]*) ab=0;; esac; case "${bs:-}" in ''|*[!0-9]*|0) bs=0;; esac
+    kb=$(( ab * bs / 1024 ))
+  fi
+  gb=$(( kb / 1024 / 1024 ))
+  if [ "$kb" -le 0 ]; then _sc ⚠ '剩余储存读取失败（多路全挂）'
+  elif [ "$gb" -lt 3 ]; then _sc ⚠ "剩余储存约 ${gb}GB（不足 3GB）"
+  else _sc ✓ "剩余储存约 ${gb}GB"; fi
+  if command -v curl >/dev/null 2>&1; then
+    for m in '清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main' '北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main' '中科大USTC|https://mirrors.ustc.edu.cn/termux/termux-main'; do
+      if timeout 4 curl -fsI --connect-timeout 2 --max-time 3 "${m#*|}/dists/stable/InRelease" >/dev/null 2>&1; then reach="${m%%|*}"; break; fi
+    done
+    if [ -n "$reach" ]; then _sc ✓ "网络镜像可达（$reach）"; else _sc ⚠ '三大陆镜像暂不可达（离线降级，稍后补回组件）'; fi
+  else _sc ⚠ 'curl 未安装'; fi
+  if [ -f "$dir/.beat-owner" ]; then
+    pid="$(cat "$dir/.beat-owner" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) rm -f "$dir/.beat-owner"; _sc 🔧 '心跳 owner 锁残留已回收' ;;
+      *) if kill -0 "$pid" 2>/dev/null; then _sc ✓ "心跳 owner 锁在位（PID $pid）"; else rm -f "$dir/.beat-owner"; _sc 🔧 '心跳 owner 失效锁已回收'; fi ;;
+    esac
+  else _sc ✓ '心跳 owner 锁无残留'; fi
+  if [ -d "$dir/.install.lock" ]; then
+    pid="$(cat "$dir/.install.lock/pid" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) _sc ⚠ '安装锁残留（无 PID，确认无安装在跑后删 .install.lock）' ;;
+      *) if kill -0 "$pid" 2>/dev/null; then _sc ⚠ "安装器正在运行（PID $pid）"; else rm -rf "$dir/.install.lock"; _sc 🔧 '安装失效锁已回收'; fi ;;
+    esac
+  else _sc ✓ '安装锁无残留'; fi
+  pid="$(pgrep -x dpkg 2>/dev/null | head -n 3 | tr '\n' ' ')"
+  if [ -n "${pid// }" ]; then _sc ⚠ "dpkg 进程在跑（PID: $pid，不误杀）"; else _sc ✓ '无孤儿 dpkg 进程'; fi
+  if command -v dpkg >/dev/null 2>&1; then
+    audit="$(timeout 10 dpkg --audit 2>/dev/null | head -n 3)"
+    if [ -z "$audit" ]; then _sc ✓ 'dpkg 状态干净'
+    else _sc ⚠ 'dpkg 有半配置包，自动修复中'
+      if timeout 120 dpkg --configure -a </dev/null >/dev/null 2>&1 && [ -z "$(timeout 10 dpkg --audit 2>/dev/null | head -n 1)" ]; then _sc 🔧 'dpkg 半配置已修复'
+      else _sc ✗ 'dpkg 半配置未清（运行 全面升级 / 补回组件）'; fi
+    fi
+  else _sc ⚠ 'dpkg 不在 PATH'; fi
+  for f in "$HOME/.zshrc" "$HOME/.zshenv" "$dir/ota.conf" "$dir/standby.conf" "$dir/version.txt"; do
+    if [ -f "$f" ]; then _sc ✓ "配置存在：${f##*/}"; else _sc ⚠ "配置缺失：${f##*/}（OTA更新 补写）"; fi
+  done
+  if timeout 15 zsh -n "$HOME/.zshrc" 2>/dev/null; then _sc ✓ '.zshrc 语法通过'; else _sc ⚠ '.zshrc 语法异常（OTA更新 原子重写）'; fi
+  v="$(grep -E '^version=' "$dir/version.txt" 2>/dev/null | tail -n 1 | cut -d= -f2-)"
+  if [ "$v" = "$YOMU_TERMUX_VERSION" ]; then _sc ✓ "版本一致 v$v"; else _sc ⚠ "版本待对齐：记录 ${v:-无} / 内置 $YOMU_TERMUX_VERSION（OTA更新）"; fi
+  echo "✦ 自检汇总：✓ $ok · ⚠ $warn · ✗ $fail · 🔧 自动修复 $fixed（结果落盘 selfcheck-latest.txt）"
+  { echo "Yōmu 安装器运行时自检（手动）v$YOMU_TERMUX_VERSION $(date '+%F %T')"; printf '%s' "$lines"; echo "汇总：✓ $ok · ⚠ $warn · ✗ $fail · 🔧 自动修复 $fixed"; } > "$dir/selfcheck-latest.txt" 2>/dev/null
+  cp -f "$dir/selfcheck-latest.txt" "$dir/logs/selfcheck-$(date +%Y%m%d-%H%M%S).txt" 2>/dev/null
+  [ "$fail" -eq 0 ]
+}
+alias yomu-selfcheck='安装器自检'; alias anzhuangqizijian='安装器自检'
+
 深度诊断() {
   echo '🪐🎀 深度诊断 v8.8'
   echo "  版本：$(_yomu_cat "$_yomu_v88_dir/version.txt" 2>/dev/null | head -1 || echo 未记录)"
@@ -24732,7 +24947,7 @@ else
   warn_msg "非交互自检未通过：请完全退出 Termux 重开后用中文命令；或手动 export PATH=\$HOME/.local/bin:\$PATH"
 fi
 mkdir -p "$HOME/.shortcuts"
-for shortcut in 刚需体检 刚需菜单 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置 完整备份 空间监控 故障自救; do
+for shortcut in 安装器自检 刚需体检 刚需菜单 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置 完整备份 空间监控 故障自救; do
   cat > "$HOME/.shortcuts/$shortcut.sh" <<EOF_SHORTCUT
 #!/data/data/com.termux/files/usr/bin/bash
 # Yōmu Termux:Widget 快捷方式：$shortcut（需要同来源 Termux:Widget 附加应用）
@@ -25986,12 +26201,32 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.3.0 全安装器彻查版主安装器（完整包含 v9.2.1，版本 9.3.0）
+- `yomu-termux-install.sh`：v9.4.0 运行时自检版主安装器（完整包含 v9.3.0，版本 9.4.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.4.0 运行时自检版（安装器自带自检）
+- 启动全检十项：终端宽度/tty/Termux 环境/储存多路读取/大陆镜像可达
+  （探 InRelease 每源 3 秒）/锁残留/孤儿进程/dpkg 状态/配置完整性/
+  脚本语法（bash -n + zsh -n）/版本一致，另加系统负载预警。
+- 异常自动修复：失效心跳锁与 OTA 检查锁回收、.zshenv 非交互 PATH
+  补齐、dpkg 半配置自动修复（120 秒封顶）；或降级：窄屏极短文案、
+  非 tty 关仪式、镜像全挂离线继续配置、储存不足守卫跳重型层。
+  自检绝不整停安装，中文逐项报告。
+- 阶段间轻检：每个阶段转场后查锁/储存/孤儿，一行短汇总不刷屏，
+  失效心跳锁当场回收。
+- 中文命令「安装器自检」（yomu-selfcheck）随时可跑，含 Widget
+  快捷方式；结果落盘 ~/.config/yomu-termux/selfcheck-latest.txt
+  与 logs/selfcheck-时间.txt，阶段状态机同步登记。
+- Runtime self-check: 10-point startup check (terminal width, tty,
+  storage multi-path, mainland mirror reachability, stale locks,
+  orphan processes, dpkg state, config integrity, script syntax,
+  version consistency), auto-repair or graceful degradation, light
+  per-stage checks, Chinese command 安装器自检 anytime, results
+  persisted to selfcheck-latest.txt. Never blocks installation.
 
 ## v9.3.0 全安装器彻查版（同类缺陷全量排查）
 - 序言/备份/选源/包组/配置/首页/待机/OTA/失败清单/终幕逐段审计：
@@ -26677,4 +26912,4 @@ printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
 # v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
 rm -f "$yomu_install_state" 2>/dev/null || true
-printf '🎀 v9.0 正式版：折腾圈 / 美化清单 / 美化主题 / 仪式反馈 / 基础审计\n'
+printf '🎀 v9.4 运行时自检：安装器自检 / yomu-selfcheck（启动全检+阶段轻检，结果落盘）\n'
