@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.8.0 细节超越版 / Detail-Surpassing Edition · Latest
+## v8.9.0 全折腾圈版 / Full Tinkering Edition · Latest
+
+梦回当年：安卓折腾大类 Termux 全量落地，统一「折腾圈」菜单（服务器全家桶/下载/同步备份/RSS/笔记知识库/代码/模拟器/AI/网络/文件/密码/自动化/相册备份/智能家居/传感器/离线阅读/音乐库），逐类对照社区前三吸收（许可证合规），「折腾体检」实测、「安卓边界」诚实标注系统层。Every tinkering category Termux can do, benchmarked per-category against its community top 3, license-compliant, with honest system-layer boundaries.
+
+## v8.8.0 细节超越版 / Detail-Surpassing Edition
 
 对标前三逐项超越一档：启动测速、懒加载管理、fzf-tab 式补全预览、tmux 会话进程保存恢复、git delta 并排 diff 主题、命令打错中文友好提示、配置迁移检查、深度诊断。跨版本直跳加固：老版本直跳兼容、老配置保留、安装中断检查点幂等续跑、失败清单跨版本保留。One notch beyond the top-3 benchmark per item, with cross-version jump hardening for old installs.
 

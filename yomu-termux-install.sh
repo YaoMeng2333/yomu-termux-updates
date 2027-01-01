@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 细节超越版 v8.8.0（完整包含 v1-v8.7.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 全折腾圈版 v8.9.0（完整包含 v1-v8.8.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.8.0"
+YOMU_VERSION="8.9.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -20202,7 +20202,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.8.0'
+YOMU_TERMUX_VERSION='8.9.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -21923,7 +21923,7 @@ SSH体检() {
 [ -f "$HOME/.config/yomu-termux/aliases.sh" ] && source "$HOME/.config/yomu-termux/aliases.sh"
 
 基础审计() {
-  echo '🪐🎀 基础功能审计 v8.8.0（逐项实测：命令/文件/配置真实存在才算齐全）'
+  echo '🪐🎀 基础功能审计 v8.9.0（逐项实测：命令/文件/配置真实存在才算齐全）'
   local ok=0 warn=0 bad=0 item label kind target
   while IFS='|' read -r label kind target; do
     [ -n "$label" ] || continue
@@ -22341,6 +22341,18 @@ alias gitcaidan='Git菜单'
   动画节奏        anim-rhythm           开场动画快速/标准/仪式/关闭
   前三对照        top3-compare          社区前三排名依据与对照落地清单
   超越清单        surpass-list          v8.8 细节超越逐项清单（对标前三超越一档）
+  折腾圈          tinkering             全折腾圈统一菜单（梦回当年）
+  折腾清单/前三   tinkering-list        逐类落地清单/社区前三借鉴点
+  折腾体检        tinkering-check       逐类实测工具在不在
+  安卓边界        android-limits        系统层诚实边界+安卓侧引导
+  服务器全家桶    server-suite          SSH/静态站/AList/我的世界/DNS
+  下载/同步备份   download-center       aria2/yt-dlp · rclone/restic
+  RSS/笔记        rss-center/notes-kb   newsboat · 本地 Markdown 知识库
+  代码/模拟器/AI  code-workbench        nvim/Git · ROM自备 · 本地推理酒馆
+  网络/文件/密码  network-toolbox       诊断/DNS · yazi · pass 本地库
+  自动化/相册     automation-center     定时开机 · 相册增量备份
+  家居/传感器     smart-home            MQTT 入口 · Termux:API
+  离线阅读/音乐库 offline-reading       本地书漫扫描 · 本地歌曲扫描
   启动测速        startup-bench         实测新会话启动耗时并给出优化建议
   懒加载管理      lazy-load             重型初始化懒加载注册/列表/开关
   补全预览        completion-preview    fzf-tab 式补全预览开/关/状态
@@ -23508,6 +23520,202 @@ alias git-delta-theme='Git差异主题'; alias chayi='Git差异主题'
 alias config-migrate='配置迁移检查'; alias peizhiqianyi='配置迁移检查'
 alias deep-diagnose='深度诊断'; alias shenduzhenduan='深度诊断'
 
+
+# ===== v8.9.0 全折腾圈版（梦回当年：安卓折腾大类 Termux 全量落地）=====
+# 每类对照社区前三成熟做法吸收（宽松许可借鉴做法第一方原创，GPL 只学设计零拷贝）。
+# 本地优先、自己掌控；系统层做不到的诚实标注+安卓侧引导，绝不假功能。
+_yomu_v89_dir="$HOME/.config/yomu-termux"
+_yomu_tool_ok() { if _yomu_has "$1"; then printf '✓'; else printf '✗未装:%s' "$1"; fi; }
+折腾清单() {
+  _yomu_cat <<'折腾'
+🪐🎀 v8.9 全折腾圈清单（梦回当年 · 本地优先 · 自己掌控）
+  入口：折腾圈（统一菜单）/ 折腾体检（逐类实测工具在不在）
+  服务器：服务器全家桶（SSH/静态站/文件分享/AList/我的世界/DNS去广告）
+  下载：下载中心（aria2 多线程/yt-dlp/磁力说明）  同步备份：同步备份中心
+  RSS：RSS中心（newsboat）  笔记：笔记知识库（本地 Markdown+全文搜索）
+  代码：代码工作台（nvim/Git/lazygit）  模拟器：模拟器中心  AI：AI中心
+  网络：网络工具箱  文件：文件中心  密码：密码中心（pass 本地库）
+  自动化：自动化中心（定时任务/开机自启）  相册：相册备份（本地增量）
+  家居：智能家居（MQTT/局域网入口，诚实边界）  传感器：传感器中心
+  阅读：离线阅读（电子书/漫画本地扫描）  音乐：音乐库（本地扫描播放）
+  边界：安卓边界（启动器/输入法/相机/权限为何 Termux 做不到+安卓侧引导）
+折腾
+}
+折腾前三() {
+  _yomu_cat <<'前三'
+🪐🎀 逐类社区前三与借鉴点（许可证合规：宽松许可借鉴做法原创实现，GPL 只学设计）
+  服务器：Syncthing(MPL)/Jellyfin(GPL只学)/AList(AGPL只学) → 本地优先、局域网默认
+  下载：aria2(GPL只学)/yt-dlp(Unlicense)/qBittorrent(GPL只学) → 多线程+断点续传
+  同步备份：Syncthing(MPL)/rclone(MIT)/restic(BSD) → 增量、加密、去重
+  RSS：newsboat(MIT)/Miniflux(Apache)/FreshRSS(AGPL只学) → 本地订阅、离线已读
+  笔记：Obsidian(闭源只学)/Joplin(AGPL只学)/Logseq(AGPL只学) → 本地 Markdown 纯文件
+  代码：Neovim(Apache)/lazygit(MIT)/VS Code(MIT) → 终端编辑+Git 可视化
+  模拟器：RetroArch(GPL只学)/PPSSPP(GPL只学)/Dolphin(GPL只学) → 统一前端、ROM 自备
+  本地AI：llama.cpp(MIT)/Ollama(MIT)/SillyTavern(AGPL只学) → GGUF 本地推理
+  网络：mihomo(GPL只学)/AdGuard Home(GPL只学)/Tailscale(BSD) → 本地 DNS、组网
+  文件：yazi(MIT)/ranger(GPL只学)/nnn(BSD) → 键盘流+预览
+  密码：pass(GPL只学)/Bitwarden(GPL只学)/KeePassXC(GPL只学) → 本地加密库
+  自动化：Tasker(闭源只学)/cronie(BSD)/termux-job-scheduler(官方) → 定时+开机
+  相册：Immich(AGPL只学)/Syncthing(MPL)/PhotoPrism(AGPL只学) → 本地增量备份
+  家居：Home Assistant(Apache)/Mosquitto(EPL)/openHAB(EPL) → MQTT 局域网控制
+  阅读：KOReader(AGPL只学)/Mihon(Apache)/Calibre(GPL只学) → 本地书库、离线优先
+  音乐：mpd(GPL只学)/cmus(GPL只学)/Navidrome(GPL只学) → 本地库+真实频谱
+前三
+}
+安卓边界() {
+  _yomu_cat <<'边界'
+🪐🎀 诚实边界：这些 Termux 做不到（系统层，需安卓应用本体）
+  启动器/桌面：需 Launcher 应用 → 安卓侧装启动器，Termux:Widget 做快捷入口
+  输入法：需 IME 应用 → 安卓侧装输入法，终端内中文命令+拼音兜底已备
+  相机：Termux:API 可拍照（拍照 命令），专业相机界面需安卓应用
+  权限/双开/隔离：需系统框架 → 安卓侧用工作资料/应用隔离，Termux 不假装
+  通知监听/无障碍自动化：需安卓授权应用 → Termux 只发通知（通知 命令）
+  其余折腾大类：折腾圈 菜单全量落地，本地优先、数据自己的。
+边界
+}
+服务器全家桶() {
+  echo '🪐🎀 服务器全家桶（默认只听本机/局域网，绝不默认暴露公网）'
+  echo "  SSH：SSH启动/SSH状态 $(_yomu_tool_ok sshd)  静态站：发布静态站"
+  echo "  文件分享：文件分享  网盘聚合：AList网盘 $(_yomu_tool_ok alist)"
+  echo '  我的世界：我的世界服务器 安装  DNS去广告：DNS去广告（5353 高端口）'
+  echo '  总入口：服务器菜单 / 服务菜单 / 社区菜单'
+  [ "${1:-}" = "菜单" ] && 服务器菜单
+}
+下载中心() {
+  echo '🪐🎀 下载中心（断点续传、本地优先）'
+  echo "  多线程：下载器 <链接> $(_yomu_tool_ok aria2c)  视频：yt-dlp $(_yomu_tool_ok yt-dlp)"
+  echo '  下载机：下载机（队列）  磁力/种子：只做协议入口，不预置任何资源'
+  [ $# -gt 0 ] && 下载器 "$@"
+}
+同步备份中心() {
+  echo '🪐🎀 同步备份中心（增量、加密、数据自己的）'
+  echo "  同步：同步文件 $(_yomu_tool_ok rclone)  备份工具：备份工具 $(_yomu_tool_ok restic)"
+  echo '  完整备份/完整恢复：整机配置备份  相册：相册备份'
+}
+RSS中心() { echo '🪐🎀 RSS中心：本地订阅离线阅读（RSS阅读 打开）'; [ "${1:-}" = "打开" ] && RSS阅读; }
+笔记知识库() {
+  local dir="$HOME/笔记"; mkdir -p "$dir"
+  case "${1:-列表}" in
+    列表|list) echo "🪐🎀 笔记知识库（本地 Markdown 纯文件）：$dir"; ls -1t "$dir" 2>/dev/null | head -30 ;;
+    新建|new) local f="$dir/$(date +%Y%m%d-%H%M%S)-${2:-未命名}.md"; printf '# %s\n\n' "${2:-未命名}" > "$f"; echo "✓ 已建：$f"; 编辑器 "$f" ;;
+    搜索|search) [ -n "${2:-}" ] && grep -rn -- "$2" "$dir" 2>/dev/null | head -40 || echo '用法：笔记知识库 搜索 关键词' ;;
+    *) echo '用法：笔记知识库 [列表|新建 标题|搜索 关键词]' ;;
+  esac
+}
+代码工作台() {
+  echo '🪐🎀 代码工作台（终端编辑+Git 可视化）'
+  echo "  编辑器：编辑器 $(_yomu_tool_ok nvim)  Git界面：Git界面 $(_yomu_tool_ok lazygit)"
+  echo '  Git菜单/Git状态/Git日志图  编程代理：编程代理  安卓开发：安卓开发'
+  [ "${1:-}" = "打开" ] && 编辑器 "${2:-.}"
+}
+模拟器中心() { echo '🪐🎀 模拟器中心：ROM 自备、不预置游戏（模拟器菜单 打开）'; [ "${1:-}" = "打开" ] && 模拟器菜单; }
+AI中心() {
+  echo '🪐🎀 AI中心（本地推理、离线私密）'
+  echo '  下载模型（大陆镜像选档）→ 本地AI对话  酒馆：酒馆（127.0.0.1:8000）'
+  echo "  引擎：llama.cpp $(_yomu_tool_ok llama-cli)  ollama $(_yomu_tool_ok ollama)"
+}
+网络工具箱() {
+  echo '🪐🎀 网络工具箱（本地 DNS、组网、诊断）'
+  echo '  网络诊断/网络地址/测速  DNS去广告（5353）  Tor状态/IPFS状态'
+  [ "${1:-}" = "诊断" ] && 网络诊断
+}
+文件中心() {
+  echo '🪐🎀 文件中心（键盘流+预览）'
+  echo "  文件管理器：文件管理器 $(_yomu_tool_ok yazi)  双栏文件/文件预览/模糊打开"
+  echo '  分享文件/接收文件/打开文件  大文件/空间监控'
+  [ "${1:-}" = "打开" ] && 文件管理器
+}
+密码中心() {
+  echo '🪐🎀 密码中心（本地加密库，绝不预置密码/密钥）'
+  echo "  密码库：密码库 $(_yomu_tool_ok pass)  安全体检：安全体检"
+  echo '  密钥登录：密钥登录设置（SSH）  备份：备份工具（restic 加密）'
+}
+自动化中心() {
+  echo '🪐🎀 自动化中心（定时+开机，本地执行）'
+  echo '  定时任务：定时任务 列表/添加/删除  开机自启：开机自启说明'
+  echo '  后台保活：后台保活  通知：通知  震动：震动'
+  [ "${1:-}" = "定时" ] && 定时任务 列表
+}
+相册备份() {
+  local src="${1:-$HOME/storage/dcim}" dst="${2:-$HOME/相册备份}"
+  [ -d "$src" ] || { echo "✗ 相册目录不存在：$src（先运行 存储授权）"; return 1; }
+  mkdir -p "$dst"
+  echo "🪐🎀 相册增量备份：$src → $dst（只增不删，本地优先）"
+  if _yomu_has rsync; then rsync -av --ignore-existing "$src"/ "$dst"/ | tail -5
+  else cp -rn "$src"/. "$dst"/ 2>/dev/null; echo '✓ 增量复制完成（rsync 未装，用 cp 兜底）'; fi
+  echo "✓ 完成。异地同步再用 同步文件；Immich 诚实边界见 相册云说明"
+}
+智能家居() {
+  echo '🪐🎀 智能家居入口（局域网/MQTT，诚实边界）'
+  echo "  MQTT 客户端：mosquitto_pub $(_yomu_tool_ok mosquitto_pub)（pkg install mosquitto 可补）"
+  echo '  Home Assistant：浏览器开局域网 HA 地址；Termux 做控制端不做中枢假装'
+  echo '  示例：mosquitto_pub -h 192.168.1.10 -t home/light -m on（地址换你家的）'
+}
+传感器中心() {
+  echo '🪐🎀 传感器中心（Termux:API，需对应插件）'
+  echo '  传感器/电池/定位/拍照/震动/通知  系统信息/硬件菜单'
+  [ "${1:-}" = "列表" ] && 传感器
+}
+离线阅读() {
+  local dir="${1:-$HOME/storage/shared}"
+  echo "🪐🎀 离线阅读：扫描本地电子书/漫画（$dir）"
+  find "$dir" -maxdepth 4 -type f \( -iname '*.epub' -o -iname '*.mobi' -o -iname '*.pdf' -o -iname '*.cbz' -o -iname '*.cbr' -o -iname '*.txt' \) 2>/dev/null | head -40
+  echo '  打开：打开文件 <路径>  文档：读文档  漫画源不预置（技术中立）'
+}
+音乐库() {
+  local dir="${1:-$HOME/storage/shared/Music}"
+  echo "🪐🎀 音乐库：本地扫描（$dir）"
+  local n; n=$(find "$dir" -type f \( -iname '*.mp3' -o -iname '*.flac' -o -iname '*.m4a' -o -iname '*.ogg' -o -iname '*.wav' \) 2>/dev/null | wc -l | tr -d ' ')
+  echo "  本地歌曲：${n} 首  播放器：音乐播放器 $(_yomu_tool_ok cmus)  听音乐/频谱"
+  [ "${2:-}" = "播放" ] && 音乐播放器
+}
+折腾体检() {
+  echo '🪐🎀 折腾体检（逐类实测工具在不在，不假报）'
+  echo "  服务器 sshd:$(_yomu_tool_ok sshd) alist:$(_yomu_tool_ok alist) | 下载 aria2:$(_yomu_tool_ok aria2c) yt-dlp:$(_yomu_tool_ok yt-dlp)"
+  echo "  同步 rclone:$(_yomu_tool_ok rclone) restic:$(_yomu_tool_ok restic) | RSS newsboat:$(_yomu_tool_ok newsboat)"
+  echo "  代码 nvim:$(_yomu_tool_ok nvim) lazygit:$(_yomu_tool_ok lazygit) git:$(_yomu_tool_ok git) | 文件 yazi:$(_yomu_tool_ok yazi)"
+  echo "  密码 pass:$(_yomu_tool_ok pass) | 音乐 cmus:$(_yomu_tool_ok cmus) mpv:$(_yomu_tool_ok mpv) | AI ollama:$(_yomu_tool_ok ollama)"
+  echo '  缺的运行 补回组件 或 pkg install 对应包；系统层边界见 安卓边界'
+}
+折腾圈() {
+  case "${1:-菜单}" in
+    清单|list) 折腾清单 ;;
+    前三|top3) 折腾前三 ;;
+    体检|check) 折腾体检 ;;
+    边界|limits) 安卓边界 ;;
+    菜单|menu)
+      echo '🪐🎀 折腾圈（梦回当年 · 本地优先 · 自己掌控）'
+      echo '  1 服务器全家桶  2 下载中心      3 同步备份中心  4 RSS中心'
+      echo '  5 笔记知识库    6 代码工作台    7 模拟器中心    8 AI中心'
+      echo '  9 网络工具箱   10 文件中心     11 密码中心     12 自动化中心'
+      echo ' 13 相册备份     14 智能家居     15 传感器中心   16 离线阅读'
+      echo ' 17 音乐库       18 折腾体检     19 折腾前三     20 安卓边界'
+      printf '选编号（回车退出）：'; local c; read -r c
+      case "$c" in
+        1) 服务器全家桶 ;; 2) 下载中心 ;; 3) 同步备份中心 ;; 4) RSS中心 ;;
+        5) 笔记知识库 ;; 6) 代码工作台 ;; 7) 模拟器中心 ;; 8) AI中心 ;;
+        9) 网络工具箱 ;; 10) 文件中心 ;; 11) 密码中心 ;; 12) 自动化中心 ;;
+        13) 相册备份 ;; 14) 智能家居 ;; 15) 传感器中心 ;; 16) 离线阅读 ;;
+        17) 音乐库 ;; 18) 折腾体检 ;; 19) 折腾前三 ;; 20) 安卓边界 ;;
+        *) echo '🎀 已退出折腾圈' ;;
+      esac ;;
+    *) echo '用法：折腾圈 [菜单|清单|前三|体检|边界]' ;;
+  esac
+}
+alias tinkering='折腾圈'; alias zhetengquan='折腾圈'
+alias tinkering-list='折腾清单'; alias zhetengqingdan='折腾清单'
+alias tinkering-top3='折腾前三'; alias zhetengqiansan='折腾前三'
+alias tinkering-check='折腾体检'; alias zhetengtijian='折腾体检'
+alias android-limits='安卓边界'; alias anzhuobianjie='安卓边界'
+alias server-suite='服务器全家桶'; alias download-center='下载中心'
+alias sync-backup='同步备份中心'; alias rss-center='RSS中心'
+alias notes-kb='笔记知识库'; alias biji='笔记知识库'
+alias code-workbench='代码工作台'; alias emulator-center='模拟器中心'
+alias ai-center='AI中心'; alias network-toolbox='网络工具箱'
+alias file-center='文件中心'; alias password-center='密码中心'
+alias automation-center='自动化中心'; alias photo-backup='相册备份'
+alias smart-home='智能家居'; alias sensor-center='传感器中心'
+alias offline-reading='离线阅读'; alias music-library='音乐库'
 
 # 语法高亮必须最后加载
 [[ -r "$plugin_dir/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]] && source "$plugin_dir/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
@@ -24995,12 +25203,24 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：细节超越版 v8.8.0 主安装器（完整包含 v8.7.0，版本 8.8.0）
+- `yomu-termux-install.sh`：全折腾圈版 v8.9.0 主安装器（完整包含 v8.8.0，版本 8.9.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.9.0 全折腾圈版（梦回当年）
+- 用户指令「那就都用Termux实现吧！」：安卓折腾大类中 Termux 能实现的
+  全量落地中文入口，统一「折腾圈」菜单。服务器全家桶/下载中心/
+  同步备份中心/RSS中心/笔记知识库（本地 Markdown）/代码工作台/
+  模拟器中心/AI中心/网络工具箱/文件中心/密码中心/自动化中心/
+  相册备份（本地增量）/智能家居（MQTT 入口）/传感器中心/离线阅读/
+  音乐库，逐类对照社区前三成熟做法吸收（宽松许可借鉴做法第一方
+  原创，GPL/AGPL 只学设计零拷贝），「折腾前三」逐类报告借鉴点。
+- 诚实边界：「安卓边界」标注启动器/输入法/相机专业界面/权限隔离等
+  系统层 Termux 做不到并给安卓侧引导，绝不假功能。折腾体检逐类
+  实测工具在不在。老版本直跳兼容保留（中断续跑/失败清单保留）。
 
 ## v8.8.0 细节超越版（对标前三逐项超越一档）
 - 用户问「那还能再细节超越不」并提醒真机可能是老版本：跨版本直跳
@@ -25527,4 +25747,4 @@ printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
 # v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
 rm -f "$yomu_install_state" 2>/dev/null || true
-printf '🎀 v8.8 细节超越：超越清单 / 启动测速 / 深度诊断 / 配置迁移检查\n'
+printf '🎀 v8.9 全折腾圈：折腾圈 / 折腾清单 / 折腾前三 / 折腾体检 / 安卓边界\n'
