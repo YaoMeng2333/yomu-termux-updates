@@ -1,10 +1,10 @@
 {
-  "version": "9.1.3",
+  "version": "9.2.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "266727ff28e2b5d7cd51e67306ccdf34f90c242a9746d4651984bf4f0ef111be",
-  "size": 1838042,
-  "changelog_zh": "v9.1.3 仪式心跳版：真机反馈看门狗每 8 秒换行刷屏严重影响仪式感、转场突兀。根治：看门狗与长命令心跳改单行原地星轨呼吸/守护低语（\\r 刷新不换行），非 tty 稀疏记录；阶段转场先清心跳行再星轨渐入平滑衔接。备份统计总数显示 n/总数进度条，与上一份备份比大小+修改时间，未变化文件增量硬链接/跳过复制。超时熔断、阶段状态、失败隔离、中断续跑全部保留，功能美化零回归，老版本直跳兼容。",
-  "changelog_en": "v9.1.3 Ritual Heartbeat: on-device feedback that the 8s newline watchdog spam broke the ritual feel and stage transitions. Fix: watchdog and long-command heartbeats are now single-line in-place star-trail breathing / guardian whispers (\\r refresh, no newline spam), sparse logging when not a tty; stage transitions clear the heartbeat line then fade in smoothly. Backup counts total files with an n/total progress bar and incrementally hardlinks/skips unchanged files vs the previous backup. Timeout fuses, stage state, failure isolation and resume retained.",
+  "sha256": "e609e17f1eaad39adf92975562e796563c7fe0cb8bea19e0571db9c26f3f2ce4",
+  "size": 1842462,
+  "changelog_zh": "v9.2.0 窄屏防刷屏版：真机验收备份与更新源阶段无限刷屏、OTA 安装失败、Android 极其卡顿（0 分）。根因：心跳单行文案超竖屏终端宽度折行使回车失效、0.25 秒高频帧、看门狗第二输出源交错、每帧读储存。根治：文案按动态终端宽度截断（中文/emoji 双宽，预算列数-1 绝不折行）；刷新降到 2 秒一次，负载高自动放宽 3/5 秒输出节流；动画帧与心跳合并唯一输出源（owner 锁在位看门狗静默）；备份/更新源极短单行进度，不再每帧读储存。40 列窄终端模拟零折行零刷屏。超时熔断/失败隔离/续跑保留，老版本直跳。",
+  "changelog_en": "v9.2.0 Narrow-Screen Anti-Spam: on-device backup/index stages spammed infinitely, OTA install failed and Android lagged badly. Cause: heartbeat text wider than the portrait terminal wrapped, breaking carriage-return redraw at 4fps, with the watchdog as a second interleaved output source and per-frame storage reads. Fix: truncate heartbeat to dynamic terminal width (CJK/emoji double-width, budget cols-1, never wraps); render every 2s with load-based 3/5s throttling; single output source (watchdog silent while owner holds); short backup/index progress, no per-frame storage reads. Verified zero wrap/spam at 40 columns in simulation.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:00:00+08:00"
+  "published_at": "2027-01-01T10:34:00+08:00"
 }

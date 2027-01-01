@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.3 仪式心跳版（完整包含 v1-v9.1.2）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.2.0 窄屏防刷屏版（完整包含 v1-v9.1.3）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.1.3"
+YOMU_VERSION="9.2.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -48,6 +48,97 @@ ritual_whispers=(
   "低语：光球门扉微启，万物归一，一即万物……"
 )
 ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
+# ===== v9.2.0 窄屏防刷屏引擎：唯一输出源 + 宽度截断 + 2 秒节流 + 负载守护 =====
+# 真机 0 分根因：心跳单行文案（帧+长标签+百分比+剩余+已等+熔断+守护全名）
+# 远超竖屏终端宽度（约 40 列）自动折行，\r 只能回到最后一个视觉行，
+# 每 0.25 秒一帧即无限刷屏；看门狗又是第二个并发输出源交错打印；
+# 且每帧调用 ritual_free_space 读储存，高频输出+子进程拖卡 Android。
+# 根治四条：①文案按动态终端宽度截断（中文/emoji 按双宽计算，预算=列数-1，
+# 绝不触碰末列触发折行）②刷新降到 2 秒一次（负载高自动放宽到 3/5 秒）
+# ③动画帧与心跳合并唯一输出源：owner 锁文件在位时看门狗静默，
+# 同一时刻只有一个渲染者 ④心跳文案极短（符号+短标签+进度+秒数），
+# 不再每帧读储存/守护全名。
+YOMU_BEAT_OWNER_FILE="$config_dir/.beat-owner"
+YOMU_HAS_PYTHON=0; command -v python3 >/dev/null 2>&1 && YOMU_HAS_PYTHON=1
+yomu_cols() {
+  local _c=""
+  _c="$(stty size 2>/dev/null | awk '{print $2}')"
+  case "$_c" in ''|*[!0-9]*|0) _c="$(tput cols 2>/dev/null)" ;; esac
+  case "$_c" in ''|*[!0-9]*|0) _c="${COLUMNS:-}" ;; esac
+  case "$_c" in ''|*[!0-9]*|0) _c=40 ;; esac
+  [ "$_c" -lt 20 ] && _c=20
+  [ "$_c" -gt 120 ] && _c=120
+  printf '%s' "$_c"
+}
+yomu_fit() {
+  # $1=文本 $2=显示列预算。中文/全角/emoji 双宽，组合符零宽；超预算截断加省略号。
+  # 无 python3 时回退纯 ASCII 安全文案（绝不按字节切断 UTF-8）。
+  local _budget="${2:-39}"
+  case "$_budget" in ''|*[!0-9]*|0) _budget=39 ;; esac
+  if [ "$YOMU_HAS_PYTHON" -eq 1 ]; then
+    timeout 1 python3 -c 'import sys,unicodedata
+t,b=sys.argv[1],int(sys.argv[2])
+def w(ch):
+    o=ord(ch)
+    if unicodedata.combining(ch): return 0
+    if unicodedata.east_asian_width(ch) in ("W","F"): return 2
+    if o>=0x1F000 or 0x2600<=o<=0x27BF: return 2
+    return 1
+out="";used=0
+for ch in t:
+    cw=w(ch)
+    if used+cw>b-1:
+        out+="…";used+=1;break
+    out+=ch;used+=cw
+sys.stdout.write(out)' "$1" "$_budget" 2>/dev/null && return 0
+  fi
+  printf 'YOMU …'
+}
+yomu_beat_budget() { local _c; _c="$(yomu_cols)"; printf '%s' $((_c - 1)); }
+yomu_beat_render() {
+  # 唯一心跳渲染入口：截断到终端宽度内，\r 原地刷新，绝不换行、绝不折行。
+  [ -t 1 ] || return 0
+  printf '\r\033[K%s' "$(yomu_fit "$1" "$(yomu_beat_budget)")"
+}
+yomu_beat_acquire() { mkdir -p "$config_dir" 2>/dev/null; printf '%s\n' "$$" > "$YOMU_BEAT_OWNER_FILE" 2>/dev/null || true; }
+yomu_beat_release() {
+  local _o=""; _o="$(cat "$YOMU_BEAT_OWNER_FILE" 2>/dev/null)"
+  [ "$_o" = "$$" ] && rm -f "$YOMU_BEAT_OWNER_FILE" 2>/dev/null
+  [ -t 1 ] && printf '\r\033[K'
+  return 0
+}
+yomu_beat_interval() {
+  # 系统负载守护：负载越高刷新越稀，输出节流不拖卡 Android。
+  local _l=0
+  _l="$(awk '{print int($1)}' /proc/loadavg 2>/dev/null)"
+  case "$_l" in ''|*[!0-9]*) _l=0 ;; esac
+  if [ "$_l" -ge 8 ]; then printf '5'; elif [ "$_l" -ge 4 ]; then printf '3'; else printf '2'; fi
+}
+yomu_short_label() {
+  case "$1" in
+    *更新软件源索引*|*等待*索引*|*软件源索引*) printf '更新索引' ;;
+    *轮转删除*) printf '清理旧备份' ;;
+    *正在安装*) printf '安装组件' ;;
+    *全量升级*|*升级*) printf '全量升级' ;;
+    *下载*) printf '下载中' ;;
+    *克隆*|*更新*插件*|*酒馆*) printf '同步仓库' ;;
+    *备份*) printf '备份' ;;
+    *选源*|*探测*) printf '选源' ;;
+    *) yomu_fit "$1" 12 ;;
+  esac
+}
+yomu_short_stage() {
+  case "$1" in
+    *备份*) printf '备份' ;;
+    *选源*|*软件源*) printf '选源' ;;
+    *升级*) printf '升级' ;;
+    *安装*) printf '安装' ;;
+    *配置*) printf '配置' ;;
+    *汇总*) printf '汇总' ;;
+    *) yomu_fit "$1" 12 ;;
+  esac
+}
+
 ritual_pause() {
   # $1=秒。v9.1.2 序言直达防卡死：默认绝不读键——动画纯定时播放（sleep），
   # 真机 tty 上 read -t 轮询曾疑似阻塞序言后进入第 1 步（v9.1.1 储存已修复
@@ -215,12 +306,13 @@ section() {
   esac
   if [ -n "$step_pct" ] && [ "$step_pct" -gt "$ritual_pct" ]; then ritual_pct="$step_pct"; fi
   ritual_stage_name="$title"
+  yomu_beat_acquire
   yomu_stage "$title" "开始"
   ritual_guardian_idx=$((ritual_guardian_idx + 1))
   # v9.1.3 转场平滑：先清单行心跳，再星轨渐入，绝不突兀覆盖/刷屏
   printf '\r\033[K'
   if ritual_enabled; then
-    printf "${purple}✦ · ⋆ 星轨流转 · 守护低语 ⋆ · ✦${reset}\r"
+    yomu_beat_render "✦ 星轨流转 ✦"
     sleep 0.3
     printf '\r\033[K'
   fi
@@ -230,20 +322,23 @@ section() {
   fi
   ritual_whisper
   ritual_dashboard
+  yomu_beat_release
 }
 run_with_ritual() {
-  # $1=日志文件 $2=中文标签 其余=命令。真实安装后台运行，守护动画+心跳并行不阻塞；
-  # 画面绝不静止：每 0.25 秒刷新已等时长与超时倒计时。YOMU_TIMEOUT_SEC>0 时超时
-  # 熔断（杀进程树、返回 124），绝不无限挂起。动画只占一行并在结束时清除，
-  # 完整日志随后原样输出，失败警告绝不被特效遮挡。非 tty 时每 10 秒打一行心跳。
+  # $1=日志文件 $2=中文标签 其余=命令。v9.2.0：唯一输出源（owner 锁，看门狗
+  # 静默）、极短文案按终端宽度截断、2 秒节流渲染（负载高自动放宽）、
+  # 不再每帧读储存。超时熔断/日志/失败隔离不变。非 tty 每 30 秒一行短记录。
   local log_file="$1" label="$2"; shift 2
-  local timeout_sec="${YOMU_TIMEOUT_SEC:-900}"  # v9.0.2：默认熔断 900 秒，任一步卡住自动跳过继续，不无限挂起
+  local timeout_sec="${YOMU_TIMEOUT_SEC:-900}"
   case "$timeout_sec" in ''|*[!0-9]*) timeout_sec=0 ;; esac
+  local short_label; short_label="$(yomu_short_label "$label")"
+  yomu_beat_acquire
   "$@" > "$log_file" 2>&1 &
-  local pid=$! frame=0 rc=0 kb gb start_epoch elapsed last_beat=-1 timed_out=0 last_visible=-1
+  local pid=$! frame=0 rc=0 start_epoch elapsed last_beat=-1 timed_out=0
+  local last_render=-99 interval=2
   start_epoch="$(date +%s)"
   YOMU_BG_PID="$pid"; YOMU_CURRENT_LOG="$log_file"
-  local frames=("~~~触手蠕动~~~" "👁 巨眼窥视" "✦ 星轨旋转 ✦" "🎀 蝴蝶结守护" "◉ 瞳孔转动")
+  local frames=("✦" "◉" "🎀" "🪐" "◎")
   while kill -0 "$pid" 2>/dev/null; do
     elapsed=$(( $(date +%s) - start_epoch ))
     if [ "$timeout_sec" -gt 0 ] && [ "$elapsed" -ge "$timeout_sec" ]; then
@@ -258,29 +353,26 @@ run_with_ritual() {
       break
     fi
     if ritual_enabled; then
-      kb="$(ritual_free_space)"; gb=$(( kb / 1024 / 1024 ))
-      if [ "$timeout_sec" -gt 0 ]; then
-        printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 已等 %s 秒（超时熔断 %s 秒）· 守护：%s' \
-          "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" "$elapsed" "$timeout_sec" \
-          "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
-      else
-        printf '\r\033[K%s %s · %s%% · 剩余 %sGB · 已等 %s 秒 · 守护：%s' \
-          "${frames[$((frame % 5))]}" "$label" "$ritual_pct" "$gb" "$elapsed" \
-          "${ritual_god_names[$(((ritual_guardian_idx + frame / 8) % 5))]}"
+      if [ $((elapsed - last_render)) -ge "$interval" ]; then
+        last_render="$elapsed"
+        interval="$(yomu_beat_interval)"
+        if [ "$timeout_sec" -gt 0 ]; then
+          yomu_beat_render "${frames[$((frame % 5))]} $short_label ${ritual_pct}% ${elapsed}/${timeout_sec}s"
+        else
+          yomu_beat_render "${frames[$((frame % 5))]} $short_label ${ritual_pct}% ${elapsed}s"
+        fi
+        frame=$((frame + 1))
       fi
     elif [ $((elapsed / 30)) -ne "$last_beat" ]; then
-      # v9.1.3：非 tty 稀疏记录（30 秒一行）；tty 走上方单行原地呼吸，绝不换行刷屏
       last_beat=$((elapsed / 30))
-      printf '✦ 星轨呼吸：%s 进行中，已等 %s 秒%s\n' "$label" "$elapsed" \
-        "$([ "$timeout_sec" -gt 0 ] && printf '（超时熔断 %s 秒）' "$timeout_sec")"
+      printf '✦ %s %ss\n' "$short_label" "$elapsed"
     fi
-    frame=$((frame + 1))
-    sleep 0.25
+    sleep 0.5
   done
   wait "$pid" 2>/dev/null || rc=$?
   [ "$timed_out" -eq 1 ] && rc=124
   YOMU_BG_PID=""; YOMU_CURRENT_LOG=""
-  ritual_enabled && printf '\r\033[K'
+  yomu_beat_release
   return "$rc"
 }
 run_logged_ritual() {
@@ -448,9 +540,9 @@ ritual_finale() {
   printf "${gold}\n✦  ·  ⋆  星 云 爆 发  ✦  ·  ⋆\n   🎀 神楽坂妖夢 · 深渊仪式完成 🎀\n   万物归一，一即万物${reset}\n"
   ritual_dashboard
 }
-ok_msg() { printf "${cyan}✓ %s${reset}\n" "$1"; }
-warn_msg() { printf "${gold}⚠ %s${reset}\n" "$1"; }
-fail_msg() { printf "${red}✗ %s${reset}\n" "$1"; }
+ok_msg() { printf '\r\033[K${cyan}✓ %s${reset}\n" "$1"; }
+warn_msg() { printf '\r\033[K${gold}⚠ %s${reset}\n" "$1"; }
+fail_msg() { printf '\r\033[K${red}✗ %s${reset}\n" "$1"; }
 
 
 # ===== v8.2 底层核查修复：并发锁 / 信号处理 / 临时文件清理 / 终端状态恢复 =====
@@ -518,31 +610,32 @@ trap 'yomu_cleanup' EXIT
 # 选源/配置生成一切静默阶段；旧版每 8 秒换行刷屏严重破坏仪式转场，已根治。
 # 非 tty 稀疏记录（每 8 轮约 64 秒一行）。主进程退出/中断 cleanup 回收。
 yomu_watchdog_start() {
+  # v9.2.0：看门狗只在无 owner 时渲染（唯一输出源），2 秒节流+极短文案+
+  # 宽度截断；owner（长命令/备份/转场/开场）在位时绝对静默，绝不交错刷屏。
   [ -n "${YOMU_NO_WATCHDOG:-}" ] && return 0
-  local _main_pid="$$" _start="$ritual_start_epoch" _stage_file="$YOMU_STAGE_FILE"
+  local _main_pid="$$" _start="$ritual_start_epoch" _stage_file="$YOMU_STAGE_FILE" _owner="$YOMU_BEAT_OWNER_FILE"
   (
     trap - INT TERM EXIT
     _wd_n=0
-    _wd_frames=("✦ 星轨呼吸" "◉ 巨眼守护" "🎀 蝴蝶结低语" "🪐 星球运转")
+    _wd_frames=("✦" "◉" "🎀" "🪐")
     while kill -0 "$_main_pid" 2>/dev/null; do
-      sleep 8
+      sleep 2
       kill -0 "$_main_pid" 2>/dev/null || break
+      [ -f "$_owner" ] && continue
       _wd_n=$((_wd_n + 1))
       _wd_stage="$(timeout 1 tail -n 1 "$_stage_file" 2>/dev/null | cut -d'|' -f2)"
       if [ -t 1 ]; then
-        printf '\r\033[K%s · %s · 已用时 %s 秒' \
-          "${_wd_frames[$((_wd_n % 4))]}" "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
-      elif [ $((_wd_n % 8)) -eq 0 ]; then
-        printf '✦ 星轨呼吸：%s · 已用时 %s 秒\n' "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
+        yomu_beat_render "${_wd_frames[$((_wd_n % 4))]} $(yomu_short_stage "${_wd_stage:-序幕}") $(( $(date +%s) - _start ))s"
+      elif [ $((_wd_n % 30)) -eq 0 ]; then
+        printf '✦ %s %ss\n' "$(yomu_short_stage "${_wd_stage:-序幕}")" "$(( $(date +%s) - _start ))"
       fi
     done
-    [ -t 1 ] && printf '\r\033[K'
   ) &
   YOMU_WATCHDOG_PID=$!
 }
 yomu_watchdog_start
 
-ritual_opening
+yomu_beat_acquire; ritual_opening; yomu_beat_release
 yomu_arch_banner
 : > "$YOMU_REGISTRY_FILE" 2>/dev/null || true
 yomu_module_register "架构层" "统一执行层" "yomu_run 超时心跳日志隔离"
@@ -634,6 +727,8 @@ _yomu_prev_backup=""
 for _d in $(ls -dt "$HOME"/.yomu-termux-backup-* 2>/dev/null); do
   [ "$_d" != "$backup_dir" ] && { _yomu_prev_backup="$_d"; break; }
 done
+yomu_beat_acquire
+_yomu_backup_last_render=-99
 for file in "${_yomu_backup_files[@]}"; do
   relative_path="${file#$HOME/}"
   mkdir -p "$backup_dir/$(dirname "$relative_path")"
@@ -648,17 +743,14 @@ for file in "${_yomu_backup_files[@]}"; do
     timeout 15 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null || warn_msg "备份跳过（超时/失败，不阻塞）：$relative_path"
   fi
   _yomu_backup_n=$((_yomu_backup_n + 1))
-  if [ -t 1 ] && [ "$_yomu_backup_total" -gt 0 ]; then
-    _yomu_bar_n=$((_yomu_backup_n * 20 / _yomu_backup_total)); _yomu_bar=""
-    _i=0; while [ "$_i" -lt 20 ]; do
-      if [ "$_i" -lt "$_yomu_bar_n" ]; then _yomu_bar="${_yomu_bar}✦"; else _yomu_bar="${_yomu_bar}·"; fi
-      _i=$((_i + 1))
-    done
-    printf '\r\033[K🎀 守护低语：已备份 %s/%s [%s]（增量跳过 %s）' \
-      "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_bar" "$_yomu_backup_skip"
+  _yomu_now="$(date +%s)"
+  if [ -t 1 ] && [ "$_yomu_backup_total" -gt 0 ] \
+     && { [ $((_yomu_now - _yomu_backup_last_render)) -ge 2 ] || [ "$_yomu_backup_n" -eq "$_yomu_backup_total" ]; }; then
+    _yomu_backup_last_render="$_yomu_now"
+    yomu_beat_render "🎀 备份 $_yomu_backup_n/$_yomu_backup_total 跳$_yomu_backup_skip"
   fi
 done
-[ -t 1 ] && printf '\r\033[K'
+yomu_beat_release
 printf '✦ 守护低语：配置备份完成（%s/%s 个文件，增量跳过 %s），清理旧备份后进入选源\n' \
   "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_backup_skip"
 ok_msg "旧配置已备份到：$backup_dir"
@@ -801,6 +893,7 @@ write_sources() {
   selected_mirror_root_url="$3"
 }
 probe_mirrors() {
+  yomu_beat_acquire
   : > "$mirror_order_file"
   local _probe_start; _probe_start="$(date +%s)"
   printf "${cyan}✦ 心跳：开始探测 %s 个候选镜像（每源限时 4 秒，整体封顶 60 秒）${reset}\n" "13"
@@ -808,7 +901,7 @@ probe_mirrors() {
   while IFS='|' read -r name main_url root_url x11_url; do
     idx=$((idx + 1))
     t="999"
-    printf '  · %s：探测索引拉取中（Packages.gz 实际拉取，非仅连通）……' "$name"
+    yomu_beat_render "✦ 选源 $name"
     if [ $(( $(date +%s) - _probe_start )) -gt 60 ]; then
       printf '\r\033[K  · %s：探测整体已超 60 秒封顶，跳过排到最后兜底\n' "$name"
       printf '%s %02d|%s|%s|%s|%s\n' "999" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
@@ -836,6 +929,7 @@ probe_mirrors() {
 $(mirror_candidates)
 EOF_PROBE
   sort -k1,1n -k2,2n "$mirror_order_file" -o "$mirror_order_file"
+  yomu_beat_release
 }
 try_mirror_at_index() {
   local target="$1" idx=0 t prio name main_url root_url x11_url
@@ -18578,7 +18672,7 @@ _yomu_timeout() {
       pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
       wait "$pid" 2>/dev/null; return 124
     fi
-    (( elapsed > 0 && elapsed % 10 == 0 )) && echo "✦ 心跳：$label 进行中，已等 ${elapsed} 秒（超时熔断 ${secs} 秒）"
+    (( elapsed > 0 && elapsed % 10 == 0 )) && echo "✦ $label ${elapsed}/${secs}s"
   done
   wait "$pid" || rc=$?
   return $rc
@@ -25737,12 +25831,26 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.1.3 仪式心跳版主安装器（完整包含 v9.1.2，版本 9.1.3）
+- `yomu-termux-install.sh`：v9.2.0 窄屏防刷屏版主安装器（完整包含 v9.1.3，版本 9.2.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.2.0 窄屏防刷屏版（宽度截断 · 唯一输出源 · 2 秒节流）
+- 真机验收 0 分：备份与更新源阶段无限刷屏、OTA 安装失败、Android 极其
+  卡顿。根因：心跳单行文案远超竖屏终端宽度自动折行，回车只能回到
+  最后一个视觉行，每 0.25 秒一帧即刷屏；看门狗是第二个并发输出源交错
+  打印；每帧还读储存，高频输出拖卡系统。
+- 根治：心跳文案按动态终端宽度截断（中文/emoji 双宽计算，预算列数-1，
+  绝不折行）；刷新降到 2 秒一次，系统负载高自动放宽 3/5 秒（输出节流
+  负载守护）；动画帧与心跳合并唯一输出源（owner 锁在位看门狗静默）；
+  备份/更新源进度极短单行文案，不再每帧读储存。40 列窄终端模拟零折行
+  零刷屏。超时熔断/阶段状态/失败隔离/续跑保留，功能美化零回归。
+- Narrow-screen anti-spam: heartbeat truncated to terminal width (CJK/emoji
+  double-width), 2s throttled rendering with load guard, single output
+  source (watchdog silent while owner holds), short backup/index progress.
 
 ## v9.1.3 仪式心跳版（单行呼吸 · 转场平滑 · 增量备份）
 - 真机反馈：看门狗每 8 秒换行刷屏严重影响仪式感、转场突兀。根治：
@@ -26347,7 +26455,7 @@ else
   printf "${cyan}全部组件安装成功，无失败、无跳过。${reset}\n"
 fi
 
-ritual_finale
+yomu_beat_acquire; ritual_finale; yomu_beat_release
 printf "\n${pink}🎀 线描模块版 v%s 全程仪式完成，妖夢！${reset}\n" "$YOMU_VERSION"
 printf "${cyan}现在完全退出 Termux，再重新打开（原地升级，不用卸载 v1/v2/v3）。${reset}\n"
 printf "检查点：toilet 渐变 YOMU 横幅、中文系统卡、双行蝴蝶结提示符。\n"

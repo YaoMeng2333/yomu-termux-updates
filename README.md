@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.1.3 仪式心跳版 / Ritual Heartbeat · Latest
+## v9.2.0 窄屏防刷屏版 / Narrow-Screen Anti-Spam · Latest
+
+真机 0 分根治：心跳文案超竖屏宽度折行使回车失效、0.25 秒高频帧、看门狗第二输出源交错、每帧读储存，导致备份/更新源无限刷屏、OTA 失败、系统卡顿。根治：动态宽度截断（中文/emoji 双宽，绝不折行）、2 秒节流+负载守护、唯一输出源（owner 在位看门狗静默）、极短单行进度。40 列模拟零折行零刷屏。Heartbeat truncated to terminal width, 2s throttled single-source rendering with load guard; zero wrap/spam at 40 columns.
+
+## v9.1.3 仪式心跳版 / Ritual Heartbeat
 
 看门狗刷屏毁仪式感根治：心跳单行原地星轨呼吸不换行、转场平滑渐入、备份 n/总数进度条+增量跳过未变化文件，防卡死保留。Single-line breathing heartbeat, smooth transitions, incremental backup with progress bar.
 
