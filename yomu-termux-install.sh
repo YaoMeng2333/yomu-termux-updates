@@ -1,10 +1,28 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.5.0 并行选源·自检天花板版（完整包含 v1-v9.4.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.5.1 递归根治版（完整包含 v1-v9.5.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
+# v9.5.1 递归根治：~/.local/bin 里的中文命令 wrapper 若与系统命令同名
+# （grep/df/du/free/cat 等自引用别名生成），安装器调用 grep 会走
+# wrapper(bash)→zsh -ic→alias→PATH 又命中 wrapper 无限递归，
+# 真机实锤 shell level (1000) too high、选源 244 秒。安装器只用系统
+# 命令：启动即把 ~/.local/bin 从 PATH 摘除（不影响用户交互 shell）。
+_yomu_new_path=""; _yomu_old_ifs="$IFS"; IFS=:
+for _yomu_p in $PATH; do
+  [ "$_yomu_p" = "$HOME/.local/bin" ] && continue
+  _yomu_new_path="${_yomu_new_path:+$_yomu_new_path:}$_yomu_p"
+done
+IFS="$_yomu_old_ifs"; PATH="$_yomu_new_path"; export PATH
+unset _yomu_new_path _yomu_old_ifs _yomu_p
+# 递归深度守卫：SHLVL 异常说明已被 wrapper 递归吞没，立即止损退出
+if [ "${SHLVL:-1}" -gt 50 ]; then
+  printf '✗ 检测到 shell 递归深度异常（SHLVL=%s），疑似 ~/.local/bin wrapper 遮蔽系统命令。\n' "$SHLVL" >&2
+  printf '  修复：rm -f ~/.local/bin/grep ~/.local/bin/df ~/.local/bin/du ~/.local/bin/free ~/.local/bin/cat 后重开 Termux 重跑。\n' >&2
+  exit 1
+fi
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.5.0"
+YOMU_VERSION="9.5.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -315,6 +333,7 @@ section() {
   esac
   if [ -n "$step_pct" ] && [ "$step_pct" -gt "$ritual_pct" ]; then ritual_pct="$step_pct"; fi
   ritual_stage_name="$title"
+  YOMU_STAGE_START_SEC="$SECONDS"; YOMU_STAGE_TITLE="$title"
   yomu_beat_acquire
   yomu_stage "$title" "开始"
   ritual_guardian_idx=$((ritual_guardian_idx + 1))
@@ -609,12 +628,24 @@ yomu_selfcheck() {
   case "$_load" in ''|*[!0-9]*) _load=0 ;; esac
   if [ "$_load" -ge 8 ]; then yomu_sc_line ⚠ "系统负载 $_load 偏高（心跳已降频节流，不拖卡 Android）"
   else yomu_sc_line ✓ "系统负载 $_load 正常"; fi
-  # ⑪ 环境诊断（brew doctor 式：架构/Shell/locale/PATH 一眼看清）
+  # ⑪ 递归深度 + wrapper 遮蔽（v9.5.1 真机 shell level 1000 实锤补检）
+  if [ "${SHLVL:-1}" -gt 50 ]; then yomu_sc_line ✗ "递归深度异常 SHLVL=${SHLVL}（wrapper 递归吞没，立即停并删遮蔽 wrapper）"
+  elif [ "${SHLVL:-1}" -gt 10 ]; then yomu_sc_line ⚠ "递归深度偏高 SHLVL=${SHLVL}（正常个位数，留意 wrapper 嵌套）"
+  else yomu_sc_line ✓ "递归深度正常 SHLVL=${SHLVL:-1}"; fi
+  local _shadow=0 _w
+  for _w in grep df du free cat ls cp mv rm mkdir head tail sort awk sed cut tr wc date sleep timeout curl pkg apt dpkg zsh bash sh env ps pgrep find xargs tar unzip git python3 node npm; do
+    if [ -f "$HOME/.local/bin/$_w" ] && grep -q 'Yōmu 中文命令脚本兜底' "$HOME/.local/bin/$_w" 2>/dev/null; then
+      rm -f "$HOME/.local/bin/$_w"; _shadow=$((_shadow + 1))
+    fi
+  done
+  if [ "$_shadow" -gt 0 ]; then yomu_sc_line 🔧 "已删除 $_shadow 个遮蔽系统命令的 wrapper（grep/df/du/free/cat 类递归元凶）"
+  else yomu_sc_line ✓ "无 wrapper 遮蔽系统命令"; fi
+  # ⑫ 环境诊断（brew doctor 式：架构/Shell/locale/PATH 一眼看清）
   _arch="$(timeout 2 uname -m 2>/dev/null || printf '未知')"
   yomu_sc_line ✓ "环境诊断：架构 ${_arch} · Shell ${SHELL:-未知} · LANG ${LANG:-未设}"
   case ":$PATH:" in *":$HOME/.local/bin:"*) yomu_sc_line ✓ "PATH 含 ~/.local/bin（中文命令可用）" ;;
     *) yomu_sc_line ⚠ "PATH 缺 ~/.local/bin（建议：重开 Termux，或跑「安装器自检」自动补 .zshenv）" ;; esac
-  # ⑫ 选源耗时预算（Starship timings 式剖析 + 超预算自动纠偏）
+  # ⑬ 选源耗时预算（Starship timings 式剖析 + 超预算自动纠偏）
   _probe_elapsed="$(grep -E '^elapsed=' "$config_dir/mirror-probe-latest.txt" 2>/dev/null | tail -n 1 | cut -d= -f2)"
   case "${_probe_elapsed:-}" in ''|*[!0-9]*)
     yomu_sc_line ⚠ "选源预算：暂无探测记录（本次选源将并行探测，15 秒封顶并记录耗时）" ;;
@@ -625,7 +656,7 @@ yomu_selfcheck() {
          yomu_sc_line 🔧 "选源预算：上次探测 ${_probe_elapsed} 秒超预算，已自动纠偏（并行探测+15 秒封顶写入 probe-budget.conf）"
        fi ;;
   esac
-  # ⑬ 性能剖析 + 问题定位建议（doctor 式：慢在哪、怎么办，直接说）
+  # ⑭ 性能剖析 + 问题定位建议（doctor 式：慢在哪、怎么办，直接说）
   yomu_sc_line ✓ "性能剖析：自检总耗时 $((SECONDS - _sc_start)) 秒（镜像并行探测为主要耗时段）"
   if [ "$YOMU_SC_FAIL" -gt 0 ]; then
     yomu_sc_line ⚠ "定位建议：有 ✗ 项——先看上方 ✗ 行，常见为 dpkg 半配置（跑「全面升级」）或脚本截断（重拉安装器）"
@@ -657,6 +688,11 @@ yomu_selfcheck_stage() {
   _kb="$(ritual_free_space)"; case "$_kb" in ''|*[!0-9]*) _kb=0 ;; esac
   if [ "$_kb" -gt 0 ] && [ $(( _kb / 1024 / 1024 )) -lt 2 ]; then _note="${_note} ⚠剩余储存不足2GB"; fi
   if pgrep -x dpkg >/dev/null 2>&1 && [ -z "${YOMU_BG_PID:-}" ]; then _note="${_note} ⚠dpkg进程在跑"; fi
+  # v9.5.1 阶段耗时预算：选源 75 秒/备份 120 秒/其余 900 秒，超预算点名
+  local _stage_elapsed=$((SECONDS - ${YOMU_STAGE_START_SEC:-$SECONDS})) _budget=900
+  case "${YOMU_STAGE_TITLE:-}" in *选源*|*软件源*) _budget=75 ;; *备份*) _budget=120 ;; esac
+  if [ "$_stage_elapsed" -gt "$_budget" ]; then _note="${_note} ⚠阶段耗时 ${_stage_elapsed}s 超预算 ${_budget}s"; fi
+  if [ "${SHLVL:-1}" -gt 10 ]; then _note="${_note} ⚠递归深度 SHLVL=${SHLVL}"; fi
   printf "${cyan}✦ 阶段自检：%s${reset}\n" "${_note:-锁✓ 储存✓ 孤儿✓}"
   return 0
 }
@@ -1209,9 +1245,11 @@ EOF_PROBE
 ' "999" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
       _t=999
     fi
-    if [ "$_t" = "999" ]; then printf '[K  · %s 不可达
+    if [ "$_t" = "999" ]; then printf '
+[K  · %s 不可达
 ' "$name"
-    else printf '[K  · %s %ss
+    else printf '
+[K  · %s %ss
 ' "$name" "$_t"; fi
   done <<EOF_COLLECT
 $(mirror_candidates)
@@ -20944,7 +20982,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='9.5.0'
+YOMU_TERMUX_VERSION='9.5.1'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -24258,6 +24296,14 @@ Git差异主题() {
   elif [ "$gb" -lt 3 ]; then _sc ⚠ "剩余储存约 ${gb}GB（不足 3GB）"
   else _sc ✓ "剩余储存约 ${gb}GB"; fi
   local sc_start=$SECONDS
+  if [ "${SHLVL:-1}" -gt 50 ]; then _sc ✗ "递归深度异常 SHLVL=${SHLVL}（删 ~/.local/bin 遮蔽 wrapper 后重开）"
+  elif [ "${SHLVL:-1}" -gt 10 ]; then _sc ⚠ "递归深度偏高 SHLVL=${SHLVL}"
+  else _sc ✓ "递归深度正常 SHLVL=${SHLVL:-1}"; fi
+  local shadow=0 w
+  for w in grep df du free cat ls cp mv rm mkdir head tail sort awk sed cut tr wc date sleep timeout curl pkg apt dpkg zsh bash sh env ps pgrep find xargs tar unzip git python3 node npm; do
+    if [ -f "$HOME/.local/bin/$w" ] && grep -q 'Yōmu 中文命令脚本兜底' "$HOME/.local/bin/$w" 2>/dev/null; then rm -f "$HOME/.local/bin/$w"; shadow=$((shadow+1)); fi
+  done
+  if [ "$shadow" -gt 0 ]; then _sc 🔧 "已删除 $shadow 个遮蔽系统命令的 wrapper（递归元凶）"; else _sc ✓ '无 wrapper 遮蔽系统命令'; fi
   _sc ✓ "环境诊断：架构 $(uname -m 2>/dev/null) · Shell ${SHELL:-未知} · LANG ${LANG:-未设}"
   case ":$PATH:" in *":$HOME/.local/bin:"*) _sc ✓ 'PATH 含 ~/.local/bin';; *) _sc ⚠ 'PATH 缺 ~/.local/bin（建议重开 Termux）';; esac
   if command -v curl >/dev/null 2>&1; then
@@ -25022,6 +25068,11 @@ for yomu_cmd in $(grep -oE '^[^ #][^ (]*\(\)' "$HOME/.zshrc" 2>/dev/null | tr -d
     case "$yomu_cmd" in *"'"*|*/*|*' '*|'') continue ;; esac ;;
   esac
   [ "$yomu_cmd" = "aider" ] && continue
+  # v9.5.1 递归根治：绝不生成遮蔽系统命令的 wrapper（grep/df/du/free/cat
+  # 自引用别名曾致 shell level 1000 无限递归）；系统目录已有同名一律跳过
+  case "$yomu_cmd" in grep|df|du|free|cat|ls|cp|mv|rm|mkdir|rmdir|touch|head|tail|sort|awk|sed|cut|tr|wc|date|sleep|timeout|curl|wget|pkg|apt|apt-get|dpkg|zsh|bash|sh|env|echo|printf|test|kill|ps|pgrep|pkill|find|xargs|tar|unzip|zip|git|python3|python|node|npm|chmod|chown|ln|readlink|basename|dirname|stat|id|whoami|hostname|uname|clear|less|more|vi|vim|nano|ssh|scp|rsync|ping|top|htop|man|which|type|hash|exec|source|alias|unalias|history|jobs|fg|bg|wait|trap|exit|return|local|export|readonly|shift|set|unset|cd|pwd|pushd|popd|dirs|umask|ulimit|getopts|let|eval|command|builtin|true|false|yes|nohup|nice|tee|diff|patch|gzip|gunzip|bzip2|xz|openssl|sqlite3|ffmpeg|mpv|yt-dlp|aria2c) continue ;; esac
+  [ -x "${PREFIX:-/data/data/com.termux/files/usr}/bin/$yomu_cmd" ] && continue
+  [ -x "/usr/bin/$yomu_cmd" ] && continue
   {
     printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash'
     printf '%s\n' '# Yōmu 中文命令脚本兜底（非交互 shell 可调用，勿手改，安装器生成）'
@@ -25031,7 +25082,15 @@ for yomu_cmd in $(grep -oE '^[^ #][^ (]*\(\)' "$HOME/.zshrc" 2>/dev/null | tr -d
   chmod +x "$HOME/.local/bin/$yomu_cmd"
   yomu_bin_count=$((yomu_bin_count + 1))
 done
-ok_msg "中文命令脚本兜底已生成：~/.local/bin 共 $yomu_bin_count 个 wrapper（非交互 shell 可调用）"
+# v9.5.1 清理历史遮蔽 wrapper（旧版已生成的 grep/df/du/free/cat 等递归元凶）
+_yomu_shadow_clean=0
+for _w in grep df du free cat ls cp mv rm mkdir head tail sort awk sed cut tr wc date sleep timeout curl pkg apt dpkg zsh bash sh env ps pgrep find xargs tar unzip git python3 node npm; do
+  if [ -f "$HOME/.local/bin/$_w" ] && grep -q 'Yōmu 中文命令脚本兜底' "$HOME/.local/bin/$_w" 2>/dev/null; then
+    rm -f "$HOME/.local/bin/$_w"; _yomu_shadow_clean=$((_yomu_shadow_clean + 1))
+  fi
+done
+[ "$_yomu_shadow_clean" -gt 0 ] && ok_msg "已清理 $_yomu_shadow_clean 个遮蔽系统命令的旧 wrapper（递归元凶）"
+ok_msg "中文命令脚本兜底已生成：~/.local/bin 共 $yomu_bin_count 个 wrapper（非交互 shell 可调用，已排除系统命令同名）"
 # v8.4.1 非交互 PATH 根治：exec zsh -c 只读 .zshenv 不读 .zshrc，
 # PATH 必须双写 .zshenv+.zshrc；保留用户已有 .zshenv 内容，只补 Yōmu 段。
 if ! grep -q 'Yōmu 非交互 PATH' "$HOME/.zshenv" 2>/dev/null; then
@@ -26301,12 +26360,31 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.5.0 并行选源·自检天花板版主安装器（完整包含 v9.4.0，版本 9.5.0）
+- `yomu-termux-install.sh`：v9.5.1 递归根治版主安装器（完整包含 v9.5.0，版本 9.5.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.5.1 递归根治版（shell level 1000 实锤）
+- 真机实锤：选源 144 秒后 bash warning: shell level (1000) too
+  high，244 秒还在选。根因：自引用别名（alias grep='grep
+  --color=auto'、df/du/free/cat 同类）被生成成 ~/.local/bin
+  wrapper，安装器每次调用 grep 都走 wrapper(bash)→zsh -ic→
+  alias→PATH 又命中 wrapper，无限递归。自检全绿却漏查递归深度。
+- 根治四层：①安装器启动摘除 PATH 中 ~/.local/bin，只用系统命令；
+  ②SHLVL>50 启动守卫立即止损并给修复命令；③wrapper 生成黑名单
+  （系统命令同名绝不生成，系统目录已有同名跳过）+清理历史遮蔽
+  wrapper；④自检新增递归深度 SHLVL 检查、wrapper 遮蔽扫描自动
+  删除、阶段耗时预算（选源 75 秒/备份 120 秒超预算点名）。
+  启动自检与「安装器自检」同步。
+- Recursion root-cause fix: self-referential aliases (grep/df/du/
+  free/cat) became ~/.local/bin wrappers; every installer grep call
+  recursed bash→zsh→alias→wrapper until shell level 1000. Fix:
+  installer strips ~/.local/bin from PATH, SHLVL>50 startup guard,
+  wrapper blacklist + legacy shadow cleanup, self-check now covers
+  recursion depth, shadow wrappers and per-stage time budgets.
 
 ## v9.5.0 并行选源·自检天花板版（抄大佬 doctor）
 - 选源并行化：13 镜像全部并发测速选最快，总时限 15 秒封顶，

@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.5.0 并行选源·自检天花板版 / Parallel Mirrors + Doctor Self-Check · Latest
+## v9.5.1 递归根治版 / Recursion Root-Cause Fix · Latest
+
+真机 shell level (1000) 实锤：自引用别名 grep/df/du/free/cat 被生成成 ~/.local/bin wrapper，安装器调用 grep 无限递归。根治：启动摘除 PATH 中 ~/.local/bin、SHLVL>50 守卫、wrapper 黑名单+历史遮蔽清理、自检新增递归深度/遮蔽扫描/阶段耗时预算。Self-referential alias wrappers caused infinite recursion; installer now strips ~/.local/bin from PATH, guards SHLVL, blacklists shadow wrappers, and self-check covers recursion depth and stage budgets.
+
+## v9.5.0 并行选源·自检天花板版 / Parallel Mirrors + Doctor Self-Check
 
 选源并行化根治真机超 100 秒：13 镜像并发测速选最快，总时限 15 秒封顶，最多试 2 源（每源 30 秒），全程预算 75 秒。自检抄大佬 doctor（Homebrew doctor/Oh My Zsh doctor/Starship timings/apt 诊断）：环境诊断、并行镜像探测、选源预算自动纠偏、性能剖析、定位建议。Parallel probing of all 13 mirrors (15s cap, 75s total budget) and doctor-grade self-check with environment diagnosis, budget auto-correction, timing profile and suggestions.
 

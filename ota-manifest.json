@@ -1,10 +1,10 @@
 {
-  "version": "9.5.0",
+  "version": "9.5.1",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "8036b6737c47790faca80105e2e18e9ceda46096b1cc0fe113fac767c9d21ba2",
-  "size": 1880849,
-  "changelog_zh": "v9.5.0 并行选源·自检天花板版：真机选源超100秒根治——13镜像全部并发测速选最快，总时限15秒封顶到点杀残余，最多试2个源（每源pkg update 30秒熔断），选源全程总预算75秒（旧版逐个探测+逐个45秒+总预算240秒）。探测耗时/可达数/最快源落盘mirror-probe-latest.txt。自检抄大佬doctor天花板（Homebrew doctor环境诊断+逐项建议、Oh My Zsh doctor、Starship timings/explain性能剖析、apt诊断，许可证合规第一方原创）：环境诊断段（架构/Shell/locale/PATH）、三镜像并行探测5秒封顶、选源耗时预算检查（超15秒自动纠偏写probe-budget.conf）、性能剖析、问题定位建议段。启动自检与中文命令「安装器自检」同步。慢镜像并行模拟9秒完成。老版本直跳。",
-  "changelog_en": "v9.5.0 Parallel Mirror Selection + Doctor-Grade Self-Check: fixes >100s mirror selection on device — all 13 mirrors probed concurrently, 15s hard cap with straggler kill, max 2 pkg-update attempts (30s each), 75s total selection budget (was sequential probing + 45s each + 240s budget). Probe elapsed/reachable/fastest persisted to mirror-probe-latest.txt. Self-check absorbs ceiling examples (Homebrew doctor, Oh My Zsh doctor, Starship timings/explain, apt diagnostics; license-compliant, first-party): environment diagnosis, parallel 3-mirror probe (5s cap), probe-budget check with auto-correction, timing profile, actionable suggestions. Startup check and 安装器自检 command both upgraded. Slow-mirror simulation: 9s. Direct upgrade from old versions.",
+  "sha256": "bca51a4d6a2ed8fabd09aca84fa979914b724f6caedb1c78ca20bae393154a65",
+  "size": 1887356,
+  "changelog_zh": "v9.5.1 递归根治版：真机实锤选源144秒后bash warning shell level (1000) too high、244秒还在选。根因：自引用别名（alias grep='grep --color=auto'、df/du/free/cat同类）被生成成~/.local/bin wrapper，安装器每次调用grep都走wrapper(bash)→zsh -ic→alias→PATH又命中wrapper无限递归；自检全绿却漏查递归深度。根治四层：①安装器启动摘除PATH中~/.local/bin只用系统命令（纯shell实现不调用外部命令）；②SHLVL>50启动守卫立即止损给修复命令；③wrapper生成黑名单（系统命令同名绝不生成、系统目录已有同名跳过）+清理历史遮蔽wrapper；④自检新增递归深度SHLVL检查、wrapper遮蔽扫描自动删除、阶段耗时预算（选源75秒/备份120秒超预算点名）。启动自检与「安装器自检」同步。含v9.5.0并行选源15秒封顶。老版本直跳。",
+  "changelog_en": "v9.5.1 Recursion Root-Cause Fix: device proof — shell level (1000) too high at 144s, still selecting mirrors at 244s. Cause: self-referential aliases (grep/df/du/free/cat) became ~/.local/bin wrappers; every installer grep call recursed wrapper(bash)->zsh -ic->alias->wrapper forever, and self-check missed recursion depth. Four-layer fix: installer strips ~/.local/bin from PATH (pure shell, no external calls); SHLVL>50 startup guard; wrapper blacklist + legacy shadow cleanup; self-check now covers recursion depth, shadow-wrapper scan/auto-delete and per-stage time budgets (mirror 75s, backup 120s). Includes v9.5.0 parallel mirror probing (15s cap). Direct upgrade from old versions.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:56:00+08:00"
+  "published_at": "2027-01-01T10:58:00+08:00"
 }
