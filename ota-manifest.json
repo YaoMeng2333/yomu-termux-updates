@@ -1,10 +1,10 @@
 {
-  "version": "8.4.1",
+  "version": "8.4.2",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "f773e703771315d9265b53778c4e11e8289fa9f9ddd0f2bb5bd6ee1a322607b5",
-  "size": 1698860,
-  "changelog_zh": "v8.4.1 非交互命令根治版：真机反馈懒人一键后半 command not found 根治——非交互 zsh（exec zsh -c）只读 .zshenv 不读 .zshrc，PATH 双写 .zshenv+.zshrc，中文命令 wrapper 每次安装全量生成并自检非交互可调用（补回组件/查看失败清单）；安装总结字面量 \\033[0m 根治（颜色变量改真实 ESC）；OTA 完成提示重开后命令清单。线描/真彩双模式与首页模块化保留。",
-  "changelog_en": "v8.4.1 Non-interactive Command Fix: root-caused the lazy one-liner command-not-found — non-interactive zsh (exec zsh -c) reads only .zshenv, not .zshrc, so PATH is now written to both .zshenv and .zshrc; Chinese-command wrappers regenerate fully each install with a non-interactive self-check (补回组件/查看失败清单). Fixed literal \\033[0m in the install summary (color vars now real ESC). OTA completion now lists post-restart commands. Line-art/truecolor modes and modular home retained.",
+  "sha256": "e0cafad49baee19d233530b191e2067f324f2e3f391b1a43af270acf7d97df8c",
+  "size": 1703302,
+  "changelog_zh": "v8.4.2 首页防卡死版：真机反馈 v8.4.0 重开后首页只有星轨边框、其余空白无提示符根治——模块同步渲染零超时，任一数据命令（getprop/ip/hostname/df/电池）挂起即整页卡死。修复：每模块子进程看门狗（单模块上限 800ms、系统卡 1000ms，超时杀进程树跳过并中文提示，其余模块继续）、整体 2 秒预算到点出提示符、home-modules.conf order 损坏/为空/含未知模块时校验回退默认顺序、全部关闭输出兜底行绝不空白、开场动画只从 tty 非阻塞读键、系统卡外部命令逐个 timeout 1、启动自检日志 ~/.config/yomu-termux/logs/home-startup.log（64KB 轮转）。线描/真彩双模式、首页模块化、非交互命令零回归。",
+  "changelog_en": "v8.4.2 Home Anti-Hang Edition: root-caused the blank home screen after restart on v8.4.0 (orbit border only, no prompt) — modules rendered synchronously with zero timeout, so any hanging data command (getprop/ip/hostname/df/battery) froze the whole page. Fixes: per-module subprocess watchdog (800ms cap, 1000ms for the system card; timeout kills the process tree, skips with a Chinese notice, other modules continue), overall 2-second budget guaranteeing the prompt, home-modules.conf order validation with default-order fallback, fallback line instead of a blank page, opening animation reads keys non-blocking from tty only, per-command timeout 1 in the system card, and a startup self-check log at ~/.config/yomu-termux/logs/home-startup.log (64KB rotation). Line-art/truecolor modes, modular home and non-interactive commands retained.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T08:46:00+08:00"
+  "published_at": "2027-01-01T08:50:00+08:00"
 }

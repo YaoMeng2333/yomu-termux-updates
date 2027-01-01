@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 线描模块版 v8.4.1（完整包含 v1-v8.4.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 首页防卡死版 v8.4.2（完整包含 v1-v8.4.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.4.1"
+YOMU_VERSION="8.4.2"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -18353,7 +18353,7 @@ _yomu_orbit_flow() {
   [[ -t 1 && "${YOMU_HOME_ANIM:-1}" != '0' ]] || return 0
   for ph in 0 3 6; do
     printf '\033[2A'; _yomu_orbit_line "$cols" "$ph"
-    read -t 0.08 -k 1 _yomu_key 2>/dev/null && break
+    read -t 0.08 -k 1 _yomu_key </dev/tty 2>/dev/null && break
   done
 }
 # v8.3.0 真彩主视觉：chafa 半块真彩渲染原创图，缓存命中零渲染；
@@ -18401,7 +18401,7 @@ _yomu_home_art() {
 _yomu_home_anim() {
   # 开场仪式：线描模式巨眼线描睁开三帧；真彩模式八帧真彩。约 1 秒，可关可跳过。
   local cols="$1" w h f cache pad key
-  [[ -t 1 && "${YOMU_HOME_ANIM:-1}" != '0' ]] || return 0
+  [[ -t 1 && -t 0 && "${YOMU_HOME_ANIM:-1}" != '0' ]] || return 0
   (( cols >= 36 )) || return 0
   if [[ "$(_yomu_home_mode)" != '真彩' ]]; then
     printf '\033[2J\033[H\033[?25l'
@@ -18410,7 +18410,7 @@ _yomu_home_anim() {
       printf '\033[H'
       _yomu_eye_art "$stage" '◉'
       printf '\033[38;2;216;180;254m        万物归一，一即万物 · 巨眼睁开（任意键跳过）\033[0m\033[K\n'
-      if read -t 0.32 -k 1 key 2>/dev/null; then break; fi
+      if read -t 0.32 -k 1 key </dev/tty 2>/dev/null; then break; fi
     done
     printf '\033[?25h'
     return 0
@@ -18424,7 +18424,7 @@ _yomu_home_anim() {
     printf '\033[H'
     while IFS= read -r line; do printf '%*s%s\033[K\n' "$pad" '' "$line"; done < "$cache"
     if (( cols >= 56 )); then printf '\033[38;2;216;180;254m        万物归一，一即万物 · 巨眼睁开（任意键跳过）\033[0m\033[K\n'; else printf '\033[38;2;216;180;254m  万物归一 · 巨眼睁开\033[0m\033[K\n'; fi
-    if read -t 0.15 -k 1 key 2>/dev/null; then break; fi
+    if read -t 0.15 -k 1 key </dev/tty 2>/dev/null; then break; fi
   done
   printf '\033[?25h'
 }
@@ -18529,18 +18529,18 @@ _yomu_home_greeting() {
 _yomu_df_store() {
   local out=''
   # df -P 强制单行；解析兼容折行（数字行 5 字段）与标准 6 字段
-  out="$(df -Pk "$HOME" 2>/dev/null | awk '
+  out="$(timeout 1 df -Pk "$HOME" 2>/dev/null | awk '
     NR>1 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ { t=$2; a=$4 }
     NR>1 && NF==5 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { t=$1; a=$3 }
     END { if (t>0) printf "剩余 %.1f GB / 共 %.1f GB", a/1048576, t/1048576 }')"
   [[ -n "$out" ]] && { echo "$out"; return 0; }
-  out="$(df -k "$HOME" 2>/dev/null | awk '
+  out="$(timeout 1 df -k "$HOME" 2>/dev/null | awk '
     NR>1 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ { t=$2; a=$4 }
     NR>1 && NF==5 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { t=$1; a=$3 }
     END { if (t>0) printf "剩余 %.1f GB / 共 %.1f GB", a/1048576, t/1048576 }')"
   [[ -n "$out" ]] && { echo "$out"; return 0; }
   # df -h 人类格式兜底（带 G/M/T 后缀换算）
-  df -h "$HOME" 2>/dev/null | awk '
+  timeout 1 df -h "$HOME" 2>/dev/null | awk '
     function gb(v,   n,u) { n=v; sub(/[KMGT]$/,"",n); u=substr(v,length(v),1);
       if (u=="T") return n*1024; if (u=="G") return n; if (u=="M") return n/1024; if (u=="K") return n/1048576; return n/1073741824 }
     NR>1 && $2 ~ /^[0-9.]+[KMGT]$/ { t=gb($2); a=gb($4) }
@@ -18583,7 +18583,7 @@ _yomu_lan() {
   # 私网优选 192.168 > 10 > 172.16/12，排除 tun/proxy/vpn 虚拟接口（真机曾误抓代理 172.19.0.1）
   local raw='' line iface ipaddr best='' best_score=99 score
   local -a f
-  raw="$(ip -4 -o addr show scope global 2>/dev/null)"
+  raw="$(timeout 1 ip -4 -o addr show scope global 2>/dev/null)"
   if [[ -n "$raw" ]]; then
     while IFS= read -r line; do
       f=(${=line}); iface="${f[2]:-}"; ipaddr="${f[4]%%/*}"
@@ -18598,7 +18598,7 @@ _yomu_lan() {
     done <<< "$raw"
     [[ -n "$best" ]] && { echo "$best"; return 0; }
   fi
-  raw="$(ifconfig 2>/dev/null) $(hostname -I 2>/dev/null)"
+  raw="$(timeout 1 ifconfig 2>/dev/null) $(timeout 1 hostname -I 2>/dev/null)"
   for ipaddr in $(printf '%s' "$raw" | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}'); do
     case "$ipaddr" in
       192.168.*) score=1 ;;
@@ -18615,7 +18615,7 @@ _yomu_uptime_sec() {
   local sec=''
   sec="$(awk '$1 ~ /^[0-9.]+$/ {printf "%d", $1; exit}' /proc/uptime 2>/dev/null)"
   case "$sec" in ''|*[!0-9]*|0) ;; *) echo "$sec"; return 0 ;; esac
-  local up_out; up_out="$(uptime 2>/dev/null)"
+  local up_out; up_out="$(timeout 1 uptime 2>/dev/null)"
   if [[ "$up_out" =~ 'up[[:space:]]+([0-9]+)[[:space:]]+days?,[[:space:]]+([0-9]+):([0-9]+)' ]]; then
     echo $(( match[1] * 86400 + match[2] * 3600 + match[3] * 60 )); return 0
   elif [[ "$up_out" =~ 'up[[:space:]]+([0-9]+)[[:space:]]+days?,[[:space:]]+([0-9]+)[[:space:]]+min' ]]; then
@@ -18638,10 +18638,10 @@ _yomu_home_syscard() {
   # 单栏紧凑中文系统卡：标签值同行、长值截断、真实剩余储存、局域网一条
   local cols="$1" vmax=$(( cols - 16 )); (( vmax < 18 )) && vmax=18
   local model android kernel up pkgs shellv term cpu mem store batt lan now
-  model="$(getprop ro.product.marketname 2>/dev/null)"
-  [[ -z "$model" ]] && model="$(getprop ro.product.model 2>/dev/null)"
+  model="$(timeout 1 getprop ro.product.marketname 2>/dev/null)"
+  [[ -z "$model" ]] && model="$(timeout 1 getprop ro.product.model 2>/dev/null)"
   [[ -z "$model" ]] && model="$(uname -m)"
-  android="Android $(getprop ro.build.version.release 2>/dev/null)"
+  android="Android $(timeout 1 getprop ro.build.version.release 2>/dev/null)"
   [[ "$android" == 'Android ' ]] && android="$(uname -s)"
   kernel="$(uname -r)"; kernel="${kernel%%-*}"
   local upsec; upsec="$(_yomu_uptime_sec)"
@@ -18653,7 +18653,7 @@ _yomu_home_syscard() {
   pkgs="$(grep -c '^Package:' "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/dpkg/status" 2>/dev/null || echo '?')"
   shellv="zsh ${ZSH_VERSION:-}"
   term="Termux ${TERMUX_VERSION:-}"
-  cpu="$(getprop ro.soc.model 2>/dev/null)"
+  cpu="$(timeout 1 getprop ro.soc.model 2>/dev/null)"
   [[ -z "$cpu" ]] && cpu="$(grep -m1 -E '^(Hardware|model name)' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ //')"
   [[ -z "$cpu" ]] && cpu="$(uname -m)"
   local mt ma
@@ -18798,20 +18798,88 @@ _yomu_mod_快捷行() {
     printf '     [深渊] [待机] [OTA更新] [刚需体检]\n'
   fi
 }
+# v8.4.2 首页防卡死：真机 v8.4.0 重开后只有星轨边框、其余空白无提示符。
+# 根因：模块同步渲染零超时，任一数据命令（getprop/ip/hostname/df/电池）挂起
+# 即整页卡死。修复：每模块子进程看门狗、整体 2 秒预算、配置校验兜底、启动日志。
+_yomu_home_log() {
+  local d="$HOME/.config/yomu-termux/logs" f
+  mkdir -p "$d" 2>/dev/null || return 0
+  f="$d/home-startup.log"
+  printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$f" 2>/dev/null
+  # 日志轮转：超过 64KB 只留尾部 16KB，绝不无限膨胀
+  if [[ -f "$f" ]] && (( $(wc -c < "$f" 2>/dev/null || echo 0) > 65536 )); then
+    tail -c 16384 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
+  fi
+}
+_yomu_mod_run() {
+  # $1=模块名 $2=列宽 $3=预算毫秒。子进程渲染到临时文件，超时杀进程树跳过该模块，
+  # 其余模块继续；成功才输出，绝不让单模块挂死整页。
+  local mod="$1" cols="$2" budget_ms="$3"
+  local tmp pid waited=0 rc=0
+  tmp="$(mktemp "${TMPDIR:-/tmp}/yomu-home-mod.XXXXXX" 2>/dev/null)" || { "_yomu_mod_${mod}" "$cols"; return 0; }
+  ( "_yomu_mod_${mod}" "$cols" > "$tmp" 2>/dev/null ) &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( waited >= budget_ms )); then
+      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+      sleep 0.1
+      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      _yomu_home_log "模块「$mod」超时 ${budget_ms}ms 已跳过（降级继续）"
+      printf '\033[38;2;251;191;36m  ⚠ 模块「%s」超时已跳过，详见启动日志\033[0m\n' "$mod"
+      rm -f "$tmp" 2>/dev/null
+      return 124
+    fi
+    sleep 0.05; waited=$(( waited + 50 ))
+  done
+  wait "$pid" 2>/dev/null || rc=$?
+  _yomu_cat "$tmp" 2>/dev/null
+  rm -f "$tmp" 2>/dev/null
+  if (( rc != 0 )); then _yomu_home_log "模块「$mod」退出码 $rc（已降级继续）"; fi
+  return 0
+}
 _yomu_home() {
   local cols; cols="$(_yomu_cols)"
+  zmodload zsh/datetime 2>/dev/null; local -i start_ms=$(( EPOCHREALTIME * 1000 )) elapsed=0
   _yomu_home_anim "$cols"
-  clear
+  clear 2>/dev/null
   _yomu_orbit_line "$cols"
-  local order off mod
+  local order off mod rendered=0 budget
   order="$(_yomu_home_conf_get order)"
   off=" $(_yomu_home_conf_get off) "
+  # 配置校验：只认已知模块、去重；order 损坏/为空回退默认顺序，绝不空白页
+  local -a mods=() seen=()
   for mod in ${=order}; do
-    case "$off" in *" $mod "*) continue ;; esac
-    case "$mod" in
-      主视觉|字标|问候|守护|系统卡|快捷行|提醒) "_yomu_mod_${mod}" "$cols" ;;
-    esac
+    case "$mod" in 主视觉|字标|问候|守护|系统卡|快捷行|提醒) ;; *) continue ;; esac
+    case " ${seen[*]} " in *" $mod "*) continue ;; esac
+    seen+=("$mod"); mods+=("$mod")
   done
+  if (( ${#mods[@]} == 0 )); then
+    mods=(主视觉 字标 问候 守护 系统卡 快捷行 提醒); off=' '
+    _yomu_home_log 'home-modules.conf order 损坏或为空，已回退默认顺序'
+  fi
+  for mod in "${mods[@]}"; do
+    case "$off" in *" $mod "*) continue ;; esac
+    # 整体 2 秒预算：剩余预算分给当前模块（单模块上限 800ms，系统卡 1000ms）
+    elapsed=$(( EPOCHREALTIME * 1000 - start_ms ))
+    budget=$(( 2000 - elapsed ))
+    if (( budget <= 100 )); then
+      _yomu_home_log "整体预算耗尽，跳过剩余模块（已渲染 $rendered 个）"
+      break
+    fi
+    if [[ "$mod" == '系统卡' ]]; then (( budget > 1000 )) && budget=1000
+    else (( budget > 800 )) && budget=800; fi
+    _yomu_mod_run "$mod" "$cols" "$budget"
+    rendered=$(( rendered + 1 ))
+  done
+  if (( rendered == 0 )); then
+    printf '\033[38;2;244;114;182m  🎀 神楽坂妖夢 · Yōmu Termux 星云终端（首页模块全部关闭或异常，运行「首页模块 重置」恢复）\033[0m\n'
+    _yomu_home_log '无模块渲染，已输出兜底行'
+  fi
+  elapsed=$(( EPOCHREALTIME * 1000 - start_ms ))
+  _yomu_home_log "首页渲染完成：$rendered 个模块，总耗时约 ${elapsed}ms，列宽 $cols"
+  printf '\033[?25h'
+  return 0
 }
 首页模式() {
   # 首页模式 [线描|真彩]：主视觉双模式切换（默认线描精致版）
@@ -19477,7 +19545,7 @@ _yomu_standby_dashboard() {
     cur_lines[top]=$(printf '%*s' "$pad" '')$'[38;2;160;100;140m🪐🎀 神楽坂妖夢 · 星云仪表盘[0m'
     cur_lines[top+2]=$(printf '%*s' "$pad" '')$'[38;2;90;130;150m🕰 '"$(date '+%Y年%m月%d日 %H:%M %A')"$'[0m'
     [[ -n "$batt" ]] && cur_lines[top+3]=$(printf '%*s' "$pad" '')"🔋 电量 ${batt%% *}% · $(printf '%s' "$batt" | awk '{print $2}')"
-    cur_lines[top+4]=$(printf '%*s' "$pad" '')"💾 存储 $(df -h "$HOME" 2>/dev/null | awk 'NR==2 {print "已用 "$3" / 共 "$2"（"$5"）"}')"
+    cur_lines[top+4]=$(printf '%*s' "$pad" '')"💾 存储 $(timeout 1 df -h "$HOME" 2>/dev/null | awk 'NR==2 {print "已用 "$3" / 共 "$2"（"$5"）"}')"
     cur_lines[top+6]=$(printf '%*s' "$pad" '')$'[38;2;110;100;170m✦ 星球是秩序 · 星云是浪漫 · 克苏鲁是深渊 ✦[0m'
     cur_lines[top+7]=$(printf '%*s' "$pad" '')$'[38;2;80;90;110m任意键唤醒 · 空格/n 切场景[0m'
     out=''
@@ -23735,12 +23803,22 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：线描模块版 v8.4.1 主安装器（完整包含 v8.4.0，版本 8.4.1）
+- `yomu-termux-install.sh`：首页防卡死版 v8.4.2 主安装器（完整包含 v8.4.1，版本 8.4.2）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.4.2 首页防卡死版
+- 真机反馈 v8.4.0 重开后首页只有星轨边框、其余空白无提示符：模块同步渲染
+  零超时，任一数据命令（getprop/ip/hostname/df/电池）挂起即整页卡死。
+- 修复：每模块子进程看门狗（单模块上限 800ms、系统卡 1000ms，超时杀进程树
+  跳过并中文提示）、整体 2 秒预算到点出提示符、home-modules.conf order
+  损坏/为空/含未知模块时校验回退默认顺序、全部关闭时输出兜底行绝不空白、
+  开场动画只从 tty 非阻塞读键、系统卡外部命令逐个 timeout 1。
+- 启动自检日志：~/.config/yomu-termux/logs/home-startup.log 记录每模块
+  超时/退出码与总耗时，64KB 轮转。
 
 ## v8.4.1 非交互命令根治版
 - 懒人一键后半 command not found 根治：非交互 zsh（exec zsh -c）只读

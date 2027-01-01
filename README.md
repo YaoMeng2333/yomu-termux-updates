@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.4.0 线描模块版 / Line-Art Modular Edition · Latest
+## v8.4.2 首页防卡死版 / Home Anti-Hang Edition · Latest
+
+真机反馈重开后首页只有星轨边框、其余空白无提示符根治：每模块子进程看门狗（单模块 800ms、系统卡 1000ms，超时跳过降级）、整体 2 秒预算出提示符、模块配置校验回退、绝不空白页、动画非阻塞读键、系统卡命令逐个超时、启动自检日志。Root-caused the blank home screen after restart: per-module watchdog (800ms/1000ms caps, timeout skips gracefully), overall 2-second prompt budget, config validation fallback, never a blank page, non-blocking animation keys, per-command timeouts, startup self-check log.
+
+## v8.4.0 线描模块版 / Line-Art Modular Edition
 
 审美裁决落地：主视觉默认线描精致版（精细描线星云/巨眼/星球/蝴蝶结、蓝紫粉渐变、留白呼吸），真彩色块可选，「首页模式 线描/真彩」切换；双模式各自拉满（真彩主图 1080x630 高精重绘、chafa quad 符号集、守护双备）。首页完整模块化：七模块可开关/换样式/调顺序，「首页模块」中文菜单管理，配置持久化升级保留。Aesthetic verdict landed: refined line-art hero by default, truecolor blocks optional via 首页模式; both modes maxed (hi-res redraw, quad symbols). Fully modular home with toggle/restyle/reorder via 首页模块 menu, config persists across upgrades.
 
