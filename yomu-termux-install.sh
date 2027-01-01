@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.5.1 递归根治版（完整包含 v1-v9.5.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v10.0.0 前三抄烂版（完整包含 v1-v9.5.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 # v9.5.1 递归根治：~/.local/bin 里的中文命令 wrapper 若与系统命令同名
@@ -22,7 +22,7 @@ if [ "${SHLVL:-1}" -gt 50 ]; then
 fi
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.5.1"
+YOMU_VERSION="10.0.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -20982,7 +20982,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='9.5.1'
+YOMU_TERMUX_VERSION='10.0.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -23120,6 +23120,11 @@ alias gitcaidan='Git菜单'
   美化主题        beauty-theme          一键同步配色/高亮/bat/fzf/eza/gum
   动画节奏        anim-rhythm           开场动画快速/标准/仪式/关闭
   前三对照        top3-compare          社区前三排名依据与对照落地清单
+  五维对照        top3-five             自检/功能/美化/架构/底层五维抄烂对照表
+  前三体检        top3-doctor           doctor+timings+explain 合并体检与建议
+  启动剖析        startup-profile       启动分段耗时剖析（timings 式）
+  缓存管理        cache-manager         compdump/首页/渲染缓存查看与清理
+  模块清单        module-registry       模块注册表分层清单（架构可见化）
   超越清单        surpass-list          v8.8 细节超越逐项清单（对标前三超越一档）
   折腾圈          tinkering             全折腾圈统一菜单（梦回当年）
   折腾清单/前三   tinkering-list        逐类落地清单/社区前三借鉴点
@@ -24358,6 +24363,108 @@ Git差异主题() {
   [ "$fail" -eq 0 ]
 }
 alias yomu-selfcheck='安装器自检'; alias anzhuangqizijian='安装器自检'
+
+# ===== v10.0.0 前三抄烂版：五维对照（自检/功能/美化/架构/底层）=====
+# 怼着 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT) 三位抄：
+# 设计与功能结构第一方原创实现，零代码拷贝，许可证合规。
+五维对照() {
+  _yomu_cat <<'五维'
+🪐🎀 五维对照（怼着社区前三抄烂 · v10.0.0）
+  ① 自检：OMZ doctor/Starship timings+explain/p10k 诊断
+     → 安装器自检(doctor级)+前三体检(合并)+启动剖析(timings级)
+       +提示符解释/耗时(explain级)+阶段耗时预算自动纠偏
+  ② 功能：OMZ 插件/主题/别名包、Starship 段落模块
+     → 插件管理+自定义目录、主题图库、别名包、星舰预设、
+       提示符模块开关、配置向导、折腾圈 20 中心（超越项）
+  ③ 美化：OMZ 主题库、Starship 预设、p10k 向导
+     → 五主题图库+四美化主题全同步、即时/瞬时提示符、
+       线描/真彩首页模块化、五神仪式（超越项：全中文仪式）
+  ④ 架构：OMZ 分层、Starship 配置驱动、p10k 缓存
+     → 统一执行层+阶段状态机+模块注册表(模块清单可见)
+       +包层/配置层分离+配置驱动开关全持久化
+  ⑤ 底层：p10k instant prompt/缓存、Starship 毫秒渲染
+     → 即时提示符+compinit 24h 缓存+懒加载+渲染缓存
+       (缓存管理可见可清)+启动测速/剖析+并行选源
+  诚实差距：生态规模（插件/主题数量、社区年头）抄不来；
+  超越项：全中文、大陆网络适配、仪式全程、刚需全家桶、OTA 闭环。
+五维
+}
+前三体检() {
+  local dir="$HOME/.config/yomu-termux" ok=0 warn=0
+  echo '🪐🎀 前三体检（doctor+timings+explain 合并 · 万物归一）'
+  _td() { if [ "$1" = ✓ ]; then ok=$((ok+1)); else warn=$((warn+1)); fi; echo "  $1 $2"; }
+  if command -v starship >/dev/null 2>&1; then _td ✓ "Starship 引擎在位（$(timeout 3 starship --version 2>/dev/null | head -n 1)）"
+  else _td ⚠ 'Starship 未装（包管理 安装 starship）'; fi
+  local dis=0; [ -f "$dir/plugins.conf" ] && dis=$(grep -c '^禁用:' "$dir/plugins.conf" 2>/dev/null)
+  _td ✓ "插件层：内置 8 插件，禁用 ${dis:-0} 个（插件管理 可调）"
+  local -a _cust=( "$dir"/custom/plugins/*.zsh(N) )
+  _td ✓ "自定义插件 ${#_cust} 个（custom/plugins 自动加载，OMZ 式）"
+  if [ -f "$dir/prompt-theme" ]; then _td ✓ "提示符主题：$(_yomu_cat "$dir/prompt-theme" 2>/dev/null)（提示符主题 可换）"
+  else _td ⚠ '提示符主题未记录（提示符主题 列表 预览切换）'; fi
+  local packs=""; grep -q '别名包:git' "$dir/alias-packs.zsh" 2>/dev/null && packs="git"
+  grep -q '别名包:通用' "$dir/alias-packs.zsh" 2>/dev/null && packs="${packs:+$packs+}通用"
+  _td ✓ "别名包：${packs:-未装}（别名包 安装 git|通用）"
+  [ -f "$dir/instant-prompt.on" ] && _td ✓ '即时提示符：开（p10k instant 式）' || _td ⚠ '即时提示符：关（即时提示符 开）'
+  [ -f "$dir/transient-prompt.on" ] && _td ✓ '瞬时提示符：开（p10k transient 式）' || _td ⚠ '瞬时提示符：关（瞬时提示符 开）'
+  _td ✓ "懒加载：$(_yomu_cat "$dir/lazy-load.conf" 2>/dev/null || echo 开)（懒加载管理 可调）"
+  if timeout 10 zsh -n "$HOME/.zshrc" 2>/dev/null; then _td ✓ '.zshrc 语法通过'; else _td ⚠ '.zshrc 语法异常（OTA更新 原子重写）'; fi
+  if [ -f "$dir/module-registry.txt" ]; then _td ✓ "模块注册表在位（$(wc -l < "$dir/module-registry.txt" 2>/dev/null) 条，模块清单 查看）"
+  else _td ⚠ '模块注册表未生成（OTA更新 后生成）'; fi
+  echo '  — timings 摘要（Starship 式，慢段点名）—'
+  timeout 3 starship timings 2>/dev/null | head -n 6 | sed 's/^/  /' || echo '  （starship timings 无输出）'
+  echo "✦ 前三体检汇总：✓ $ok · ⚠ $warn（⚠ 按括号内命令处理；深检跑 安装器自检）"
+  [ "$warn" -le 3 ]
+}
+启动剖析() {
+  zmodload zsh/datetime 2>/dev/null
+  echo '🪐🎀 启动剖析（timings 式分段耗时）'
+  local -F t0=$EPOCHREALTIME
+  timeout 15 zsh -ic 'exit' >/dev/null 2>&1
+  local -F dt=$(( EPOCHREALTIME - t0 ))
+  printf '  新会话总耗时：%.2f 秒\n' $dt
+  local dump=""; dump=$(ls -t "$HOME"/.zcompdump*(N) 2>/dev/null | head -n 1)
+  if [ -n "$dump" ]; then
+    local age=$(( $(date +%s) - $(timeout 2 stat -c %Y "$dump" 2>/dev/null || echo 0) ))
+    echo "  compinit 缓存：$dump（${age} 秒前，24h 内走快路径）"
+  else echo '  compinit 缓存：无（首次启动生成，之后 24h 快路径）'; fi
+  local -a _cp=( "$HOME"/.config/yomu-termux/custom/plugins/*.zsh(N) )
+  echo "  自定义插件：${#_cp} 个（多则拖启动）"
+  echo '  — 提示符段 timings —'
+  timeout 3 starship timings 2>/dev/null | head -n 8 | sed 's/^/  /' || echo '  （无输出）'
+  if (( dt < 0.5 )); then echo '  ✓ 极速档'; elif (( dt < 1.5 )); then echo '  ✓ 流畅档（动画节奏 快速 可再快）'
+  else echo '  ⚠ 偏慢：动画节奏 快速 / 插件管理 禁用 / 前三体检 定位'; fi
+}
+缓存管理() {
+  local dir="$HOME/.config/yomu-termux"
+  case "${1:-列表}" in
+    列表|list) echo '🪐🎀 缓存管理（p10k 缓存式：可见可清）'
+      local p
+      for p in "$HOME/.cache/yomu-termux" "$dir/render-cache" "$HOME/.zcompdump"; do
+        if [ -e "$p" ]; then echo "  $(timeout 3 du -sh "$p" 2>/dev/null | cut -f1)  $p"; else echo "  · 无  $p"; fi
+      done
+      echo '  清理：缓存管理 清理（只清自家缓存，compdump 下次重建）' ;;
+    清理|clean) rm -rf "$HOME/.cache/yomu-termux" "$dir/render-cache" 2>/dev/null
+      rm -f "$HOME"/.zcompdump*(N) 2>/dev/null; echo '✓ 自家缓存已清（新会话重建，首开稍慢属正常）' ;;
+    *) echo '用法：缓存管理 [列表|清理]'; return 1 ;;
+  esac
+}
+模块清单() {
+  local f="$HOME/.config/yomu-termux/module-registry.txt"
+  echo '🪐🎀 模块清单（架构注册表 · OMZ 分层/Starship 配置驱动式）'
+  if [ -f "$f" ]; then tail -n 40 "$f"
+  else _yomu_cat <<'模块'
+  层① 统一执行层：超时熔断/心跳/日志/失败隔离
+  层② 阶段状态机：检查点/续跑/离线降级
+  层③ 模块注册表：包组/插件/主题/别名包登记
+  层④ 包层与配置层分离：离线包层降级、配置照常
+  （注册表文件 OTA更新 后生成落盘）
+模块
+  fi
+}
+alias top3-five='五维对照'; alias top3-doctor='前三体检'
+alias startup-profile='启动剖析'; alias cache-manager='缓存管理'
+alias module-registry='模块清单'
+
 
 深度诊断() {
   echo '🪐🎀 深度诊断 v8.8'
@@ -26360,12 +26467,38 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.5.1 递归根治版主安装器（完整包含 v9.5.0，版本 9.5.1）
+- `yomu-termux-install.sh`：v10.0.0 前三抄烂版主安装器（完整包含 v9.5.1，版本 10.0.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v10.0.0 前三抄烂版（五维对照）
+- 怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT)
+  五维抄烂，设计与功能结构第一方原创，零代码拷贝：
+  ①自检：安装器自检(doctor 级)+新增「前三体检」(doctor+timings+
+  explain 合并：引擎/插件/主题/别名包/即时瞬时/懒加载/语法/
+  注册表逐项+timings 摘要+建议)+「启动剖析」(timings 式分段)。
+  ②功能：插件管理/自定义目录/主题图库/别名包/星舰预设/模块
+  开关/配置向导全在位，折腾圈 20 中心为超越项。
+  ③美化：五主题+四美化主题同步、即时/瞬时提示符、线描/真彩
+  首页模块化、五神仪式全程。
+  ④架构：统一执行层+阶段状态机+模块注册表（新增「模块清单」
+  可见化）+包层/配置层分离+配置驱动持久化。
+  ⑤底层：即时提示符+compinit 24h 缓存+懒加载+渲染缓存（新增
+  「缓存管理」可见可清）+启动测速/剖析+并行选源 15 秒封顶。
+- 新增中文命令「五维对照」逐项对照表，诚实标注生态规模差距与
+  超越项（全中文/大陆适配/仪式/刚需/OTA 闭环）。老版本直跳。
+- v10.0.0 Top-3 five-dimension parity: self-check (doctor +
+  timings/explain-grade 前三体检/启动剖析), features (plugins/
+  themes/alias packs/presets/modules/wizard), beautification
+  (theme galleries, instant/transient prompt, modular homepage),
+  architecture (execution layer, stage machine, module registry
+  via 模块清单, layer separation), underlayer (instant prompt,
+  compinit 24h cache, lazy load, cache manager, parallel mirror
+  probing). Design-level borrowing only, first-party original,
+  license compliant. Direct upgrade from old versions.
 
 ## v9.5.1 递归根治版（shell level 1000 实锤）
 - 真机实锤：选源 144 秒后 bash warning: shell level (1000) too
@@ -27110,4 +27243,5 @@ printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
 # v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
 rm -f "$yomu_install_state" 2>/dev/null || true
+printf '🎀 v10.0 前三抄烂：五维对照 / 前三体检 / 启动剖析 / 缓存管理 / 模块清单\n'
 printf '🎀 v9.4 运行时自检：安装器自检 / yomu-selfcheck（启动全检+阶段轻检，结果落盘）\n'

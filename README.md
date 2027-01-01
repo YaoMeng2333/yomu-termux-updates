@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.5.1 递归根治版 / Recursion Root-Cause Fix · Latest
+## v10.0.0 前三抄烂版 / Top-3 Five-Dimension Parity · Latest
+
+怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT) 五维抄烂：自检（前三体检 doctor+timings+explain 合并、启动剖析）、功能（插件/主题/别名包/预设/模块/向导）、美化（主题图库、即时/瞬时提示符、模块化首页、五神仪式）、架构（执行层/状态机/模块注册表/层分离）、底层（即时提示符/compinit 缓存/懒加载/缓存管理/并行选源）。新增中文命令五维对照/前三体检/启动剖析/缓存管理/模块清单。设计借鉴第一方原创，许可证合规。Five-dimension parity with the community top three; design-level borrowing only, first-party original, license compliant.
+
+## v9.5.1 递归根治版 / Recursion Root-Cause Fix
 
 真机 shell level (1000) 实锤：自引用别名 grep/df/du/free/cat 被生成成 ~/.local/bin wrapper，安装器调用 grep 无限递归。根治：启动摘除 PATH 中 ~/.local/bin、SHLVL>50 守卫、wrapper 黑名单+历史遮蔽清理、自检新增递归深度/遮蔽扫描/阶段耗时预算。Self-referential alias wrappers caused infinite recursion; installer now strips ~/.local/bin from PATH, guards SHLVL, blacklists shadow wrappers, and self-check covers recursion depth and stage budgets.
 

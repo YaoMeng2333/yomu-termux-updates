@@ -1,10 +1,10 @@
 {
-  "version": "9.5.1",
+  "version": "10.0.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "bca51a4d6a2ed8fabd09aca84fa979914b724f6caedb1c78ca20bae393154a65",
-  "size": 1887356,
-  "changelog_zh": "v9.5.1 递归根治版：真机实锤选源144秒后bash warning shell level (1000) too high、244秒还在选。根因：自引用别名（alias grep='grep --color=auto'、df/du/free/cat同类）被生成成~/.local/bin wrapper，安装器每次调用grep都走wrapper(bash)→zsh -ic→alias→PATH又命中wrapper无限递归；自检全绿却漏查递归深度。根治四层：①安装器启动摘除PATH中~/.local/bin只用系统命令（纯shell实现不调用外部命令）；②SHLVL>50启动守卫立即止损给修复命令；③wrapper生成黑名单（系统命令同名绝不生成、系统目录已有同名跳过）+清理历史遮蔽wrapper；④自检新增递归深度SHLVL检查、wrapper遮蔽扫描自动删除、阶段耗时预算（选源75秒/备份120秒超预算点名）。启动自检与「安装器自检」同步。含v9.5.0并行选源15秒封顶。老版本直跳。",
-  "changelog_en": "v9.5.1 Recursion Root-Cause Fix: device proof — shell level (1000) too high at 144s, still selecting mirrors at 244s. Cause: self-referential aliases (grep/df/du/free/cat) became ~/.local/bin wrappers; every installer grep call recursed wrapper(bash)->zsh -ic->alias->wrapper forever, and self-check missed recursion depth. Four-layer fix: installer strips ~/.local/bin from PATH (pure shell, no external calls); SHLVL>50 startup guard; wrapper blacklist + legacy shadow cleanup; self-check now covers recursion depth, shadow-wrapper scan/auto-delete and per-stage time budgets (mirror 75s, backup 120s). Includes v9.5.0 parallel mirror probing (15s cap). Direct upgrade from old versions.",
+  "sha256": "f29f7dadc37e720cfc73f22c39e9e5ea995bba247f172de383c0bd9db598361a",
+  "size": 1896353,
+  "changelog_zh": "v10.0.0 前三抄烂版：怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT) 五维抄烂，设计与功能结构第一方原创、零代码拷贝、许可证合规。①自检：安装器自检 doctor 级 + 新增「前三体检」(doctor+timings+explain 合并逐项体检与建议) +「启动剖析」(timings 式分段耗时)。②功能：插件管理/自定义目录/主题图库/别名包/星舰预设/提示符模块/配置向导全在位，折腾圈 20 中心超越。③美化：五主题+四美化主题同步、即时/瞬时提示符、线描/真彩首页模块化、五神仪式。④架构：统一执行层+阶段状态机+模块注册表（新增「模块清单」可见化）+包层/配置层分离。⑤底层：即时提示符+compinit 24h 缓存+懒加载+渲染缓存（新增「缓存管理」可见可清）+启动测速/剖析+并行选源。新增「五维对照」逐项对照表，诚实标注生态规模差距与超越项（全中文/大陆适配/仪式/刚需/OTA 闭环）。40 列模拟五命令实跑。老版本直跳。",
+  "changelog_en": "v10.0.0 Top-3 Five-Dimension Parity: benchmarked against Oh My Zsh (MIT), Starship (ISC) and Powerlevel10k (MIT) across five dimensions, design-level borrowing only, first-party original, license compliant. Self-check: doctor-grade installer self-check plus new 前三体检 (doctor+timings+explain combined) and 启动剖析 (timings-style startup profile). Features: plugin manager/custom dir, theme gallery, alias packs, Starship presets, prompt modules, config wizard, plus 20 tinkering centers. Beautification: five prompt themes + four synced beauty themes, instant/transient prompt, modular line-art/truecolor homepage, five-god ritual. Architecture: unified execution layer, stage state machine, module registry (new 模块清单), package/config layer separation. Underlayer: instant prompt, compinit 24h cache, lazy load, render cache (new 缓存管理), startup bench/profile, parallel mirror probing. New 五维对照 comparison table with honest ecosystem-scale gap and surpassing points (full Chinese, mainland network adaptation, ritual, essentials, OTA loop). Simulated at 40 columns. Direct upgrade from old versions.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:58:00+08:00"
+  "published_at": "2027-01-01T11:05:00+08:00"
 }
