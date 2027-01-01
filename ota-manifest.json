@@ -1,10 +1,10 @@
 {
-  "version": "9.2.0",
+  "version": "9.2.1",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "e609e17f1eaad39adf92975562e796563c7fe0cb8bea19e0571db9c26f3f2ce4",
-  "size": 1842462,
-  "changelog_zh": "v9.2.0 窄屏防刷屏版：真机验收备份与更新源阶段无限刷屏、OTA 安装失败、Android 极其卡顿（0 分）。根因：心跳单行文案超竖屏终端宽度折行使回车失效、0.25 秒高频帧、看门狗第二输出源交错、每帧读储存。根治：文案按动态终端宽度截断（中文/emoji 双宽，预算列数-1 绝不折行）；刷新降到 2 秒一次，负载高自动放宽 3/5 秒输出节流；动画帧与心跳合并唯一输出源（owner 锁在位看门狗静默）；备份/更新源极短单行进度，不再每帧读储存。40 列窄终端模拟零折行零刷屏。超时熔断/失败隔离/续跑保留，老版本直跳。",
-  "changelog_en": "v9.2.0 Narrow-Screen Anti-Spam: on-device backup/index stages spammed infinitely, OTA install failed and Android lagged badly. Cause: heartbeat text wider than the portrait terminal wrapped, breaking carriage-return redraw at 4fps, with the watchdog as a second interleaved output source and per-frame storage reads. Fix: truncate heartbeat to dynamic terminal width (CJK/emoji double-width, budget cols-1, never wraps); render every 2s with load-based 3/5s throttling; single output source (watchdog silent while owner holds); short backup/index progress, no per-frame storage reads. Verified zero wrap/spam at 40 columns in simulation.",
+  "sha256": "4973fd1a2a19ebc58c3a0d8d9f069610d3447b27364eebe4b10060866d43462d",
+  "size": 1846314,
+  "changelog_zh": "v9.2.1 备份与更新源彻查版：逐行审计两阶段。后台命令 stdin 接 /dev/null 根治读 tty 被 SIGTTIN 挂起；超时递归杀全部后代，孤儿 apt 不再占 dpkg 锁致换源连环失败；日志只回显尾部 15 行不再全量刷屏；ok/warn/fail 引号错配修复；心跳免 fork、列数缓存。备份总时限 120 秒、单文件 5 秒、失败计数诚实汇总、补 .zshenv/首页模块、轮转不用 ls。选源探 InRelease 小文件每源 3 秒、有可达不试不可达、总预算 240 秒、选源后不重复更新索引。40 列模拟备份单行、stdin 不挂、孤儿进程已杀。老版本直跳。",
+  "changelog_en": "v9.2.1 Backup & Mirror Deep Audit: stdin /dev/null fixes SIGTTIN hang; recursive process-tree kill stops orphan apt holding the dpkg lock; log tail only instead of full dump; quote-mismatch fix; fork-free heartbeat. Backup 120s deadline, 5s per file, honest failure count. Mirror probing via small InRelease, 3s each, skip unreachable when reachable exist, 240s budget, no redundant index update. Verified at 40 columns.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:34:00+08:00"
+  "published_at": "2027-01-01T10:45:00+08:00"
 }

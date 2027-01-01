@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.2.0 窄屏防刷屏版（完整包含 v1-v9.1.3）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.2.1 备份与更新源彻查版（完整包含 v1-v9.2.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.2.0"
+YOMU_VERSION="9.2.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -60,7 +60,9 @@ ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
 # 不再每帧读储存/守护全名。
 YOMU_BEAT_OWNER_FILE="$config_dir/.beat-owner"
 YOMU_HAS_PYTHON=0; command -v python3 >/dev/null 2>&1 && YOMU_HAS_PYTHON=1
+YOMU_COLS_CACHE=""
 yomu_cols() {
+  [ -n "$YOMU_COLS_CACHE" ] && { printf '%s' "$YOMU_COLS_CACHE"; return 0; }
   local _c=""
   _c="$(stty size 2>/dev/null | awk '{print $2}')"
   case "$_c" in ''|*[!0-9]*|0) _c="$(tput cols 2>/dev/null)" ;; esac
@@ -68,6 +70,7 @@ yomu_cols() {
   case "$_c" in ''|*[!0-9]*|0) _c=40 ;; esac
   [ "$_c" -lt 20 ] && _c=20
   [ "$_c" -gt 120 ] && _c=120
+  YOMU_COLS_CACHE="$_c"
   printf '%s' "$_c"
 }
 yomu_fit() {
@@ -98,7 +101,10 @@ yomu_beat_budget() { local _c; _c="$(yomu_cols)"; printf '%s' $((_c - 1)); }
 yomu_beat_render() {
   # 唯一心跳渲染入口：截断到终端宽度内，\r 原地刷新，绝不换行、绝不折行。
   [ -t 1 ] || return 0
-  printf '\r\033[K%s' "$(yomu_fit "$1" "$(yomu_beat_budget)")"
+  local _b; _b="$(yomu_beat_budget)"
+  # v9.2.1 快路径：字符数×2 不超预算必不折行，免 fork python3（每帧子进程拖卡根源之一）
+  if [ $(( ${#1} * 2 )) -le "$_b" ]; then printf '\r\033[K%s' "$1"; return 0; fi
+  printf '\r\033[K%s' "$(yomu_fit "$1" "$_b")"
 }
 yomu_beat_acquire() { mkdir -p "$config_dir" 2>/dev/null; printf '%s\n' "$$" > "$YOMU_BEAT_OWNER_FILE" 2>/dev/null || true; }
 yomu_beat_release() {
@@ -324,6 +330,13 @@ section() {
   ritual_dashboard
   yomu_beat_release
 }
+yomu_kill_tree() {
+  # $1=pid $2=信号。递归杀全部后代：旧版只杀直系子进程，apt http 方法/dpkg
+  # 孙进程成孤儿继续占 dpkg 锁，换源连环失败（更新源彻查实锤）。
+  local _pid="$1" _sig="${2:-TERM}" _child
+  for _child in $(pgrep -P "$_pid" 2>/dev/null); do yomu_kill_tree "$_child" "$_sig"; done
+  kill -"$_sig" "$_pid" 2>/dev/null || true
+}
 run_with_ritual() {
   # $1=日志文件 $2=中文标签 其余=命令。v9.2.0：唯一输出源（owner 锁，看门狗
   # 静默）、极短文案按终端宽度截断、2 秒节流渲染（负载高自动放宽）、
@@ -333,23 +346,23 @@ run_with_ritual() {
   case "$timeout_sec" in ''|*[!0-9]*) timeout_sec=0 ;; esac
   local short_label; short_label="$(yomu_short_label "$label")"
   yomu_beat_acquire
-  "$@" > "$log_file" 2>&1 &
+  # stdin 接 /dev/null：后台命令读 tty 会被 SIGTTIN 挂起（真机 suspended tty input 实锤），
+  # 任何交互提示直接 EOF 失败隔离，绝不假死到超时。
+  "$@" > "$log_file" 2>&1 < /dev/null &
   local pid=$! frame=0 rc=0 start_epoch elapsed last_beat=-1 timed_out=0
   local last_render=-99 interval=2
-  start_epoch="$(date +%s)"
+  start_epoch="$SECONDS"
   YOMU_BG_PID="$pid"; YOMU_CURRENT_LOG="$log_file"
   local frames=("✦" "◉" "🎀" "🪐" "◎")
   while kill -0 "$pid" 2>/dev/null; do
-    elapsed=$(( $(date +%s) - start_epoch ))
+    elapsed=$(( SECONDS - start_epoch ))
     if [ "$timeout_sec" -gt 0 ] && [ "$elapsed" -ge "$timeout_sec" ]; then
       timed_out=1
       printf '\r\033[K'
-      warn_msg "「$label」已等待 ${elapsed} 秒达到超时上限 ${timeout_sec} 秒，熔断终止并自动换源/隔离处理（不是死机）。"
-      pkill -TERM -P "$pid" 2>/dev/null || true
-      kill -TERM "$pid" 2>/dev/null || true
+      warn_msg "「$short_label」超时 ${timeout_sec}s 熔断，自动换源/隔离"
+      yomu_kill_tree "$pid" TERM
       sleep 2
-      pkill -KILL -P "$pid" 2>/dev/null || true
-      kill -KILL "$pid" 2>/dev/null || true
+      yomu_kill_tree "$pid" KILL
       break
     fi
     if ritual_enabled; then
@@ -382,7 +395,8 @@ run_logged_ritual() {
   mkdir -p "$HOME/.config/yomu-termux/logs"
   log_file="$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-$(printf '%s' "$label" | tr '/ ' '__').log"
   run_with_ritual "$log_file" "$label" "$@" || rc=$?
-  command cat "$log_file"
+  # v9.2.1：日志只回显尾部 15 行——旧版全量 cat，pkg upgrade 数千行刷屏拖卡系统
+  tail -n 15 "$log_file" 2>/dev/null
   if [ "$rc" -ne 0 ]; then zh_error_hint "$log_file"; warn_msg "完整日志：$log_file"; fi
   YOMU_LAST_LOG="$log_file"; YOMU_LAST_RC="$rc"
   return "$rc"
@@ -394,7 +408,7 @@ yomu_heartbeat_run() {
   local _log _rc=0
   _log="$(mktemp)"
   YOMU_TIMEOUT_SEC="$_tmo" run_with_ritual "$_log" "$_label" "$@" || _rc=$?
-  command cat "$_log"; rm -f "$_log"
+  tail -n 5 "$_log" 2>/dev/null; rm -f "$_log"
   return "$_rc"
 }
 
@@ -427,7 +441,7 @@ yomu_run() {
   mkdir -p "$HOME/.config/yomu-termux/logs" 2>/dev/null || true
   _log="$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-run-$(printf '%s' "$_label" | tr '/ ' '__').log"
   YOMU_TIMEOUT_SEC="$_tmo" run_with_ritual "$_log" "$_label" "$@" || _rc=$?
-  command cat "$_log" 2>/dev/null
+  tail -n 15 "$_log" 2>/dev/null
   if [ "$_rc" -eq 124 ]; then
     warn_msg "「$_label」超时熔断（${_tmo} 秒）已隔离跳过，主体继续；日志：$_log"
   elif [ "$_rc" -ne 0 ]; then
@@ -540,9 +554,9 @@ ritual_finale() {
   printf "${gold}\n✦  ·  ⋆  星 云 爆 发  ✦  ·  ⋆\n   🎀 神楽坂妖夢 · 深渊仪式完成 🎀\n   万物归一，一即万物${reset}\n"
   ritual_dashboard
 }
-ok_msg() { printf '\r\033[K${cyan}✓ %s${reset}\n" "$1"; }
-warn_msg() { printf '\r\033[K${gold}⚠ %s${reset}\n" "$1"; }
-fail_msg() { printf '\r\033[K${red}✗ %s${reset}\n" "$1"; }
+ok_msg() { printf "\r\033[K${cyan}✓ %s${reset}\n" "$1"; }
+warn_msg() { printf "\r\033[K${gold}⚠ %s${reset}\n" "$1"; }
+fail_msg() { printf "\r\033[K${red}✗ %s${reset}\n" "$1"; }
 
 
 # ===== v8.2 底层核查修复：并发锁 / 信号处理 / 临时文件清理 / 终端状态恢复 =====
@@ -560,8 +574,7 @@ yomu_cleanup() {
   YOMU_CLEANED=1
   # 杀掉仪式并行后台进程及其子进程，防残留/僵尸；恢复光标与颜色；清临时文件；释放锁。
   if [ -n "$YOMU_BG_PID" ]; then
-    pkill -TERM -P "$YOMU_BG_PID" 2>/dev/null || true
-    kill -TERM "$YOMU_BG_PID" 2>/dev/null || true
+    yomu_kill_tree "$YOMU_BG_PID" TERM
     wait "$YOMU_BG_PID" 2>/dev/null || true
     YOMU_BG_PID=""
   fi
@@ -619,7 +632,7 @@ yomu_watchdog_start() {
     _wd_n=0
     _wd_frames=("✦" "◉" "🎀" "🪐")
     while kill -0 "$_main_pid" 2>/dev/null; do
-      sleep 2
+      sleep 4
       kill -0 "$_main_pid" 2>/dev/null || break
       [ -f "$_owner" ] && continue
       _wd_n=$((_wd_n + 1))
@@ -652,10 +665,12 @@ fi
 
 section "第 1 步：备份当前配置（原地升级前）"
 printf "${cyan}✦ 守护低语：正在备份配置（增量跳过未变化文件，单行进度，备份后自动进入选源）${reset}\n"
-_yomu_backup_n=0; _yomu_backup_skip=0; _yomu_backup_files=()
+[ -e "$backup_dir" ] && backup_dir="${backup_dir}-$$"
+_yomu_backup_n=0; _yomu_backup_skip=0; _yomu_backup_fail=0; _yomu_backup_files=()
 mkdir -p "$backup_dir" "$config_dir" "$plugin_dir" "$HOME/.termux" "$HOME/.config/fastfetch"
 for file in \
   "$HOME/.zshrc" \
+  "$HOME/.zshenv" \
   "$HOME/.bashrc" \
   "$HOME/.tmux.conf" \
   "$HOME/.termux/colors.properties" \
@@ -705,6 +720,7 @@ for file in \
   "$HOME/.config/yomu-termux/安装DNS去广告.sh" \
   "$HOME/.config/yomu-termux/安装机器人脚手架.sh" \
   "$HOME/.config/yomu-termux/standby.conf" \
+  "$HOME/.config/yomu-termux/home-modules.conf" \
   "$HOME/.shortcuts/待机.sh" \
   "$HOME/.shortcuts/待机设置.sh" \
   "$HOME/.shortcuts/全面升级.sh" \
@@ -723,37 +739,54 @@ for file in \
 done
 _yomu_backup_total=${#_yomu_backup_files[@]}
 # v9.1.3 增量备份：与上一份备份比大小+修改时间，未变化硬链接/跳过复制
-_yomu_prev_backup=""
-for _d in $(ls -dt "$HOME"/.yomu-termux-backup-* 2>/dev/null); do
-  [ "$_d" != "$backup_dir" ] && { _yomu_prev_backup="$_d"; break; }
+_yomu_prev_backup=""; _yomu_prev_mtime=0
+for _d in "$HOME"/.yomu-termux-backup-*; do
+  [ -d "$_d" ] && [ "$_d" != "$backup_dir" ] || continue
+  _m="$(stat -c %Y "$_d" 2>/dev/null || echo 0)"
+  if [ "$_m" -gt "$_yomu_prev_mtime" ]; then _yomu_prev_mtime="$_m"; _yomu_prev_backup="$_d"; fi
 done
 yomu_beat_acquire
 _yomu_backup_last_render=-99
+_yomu_backup_start="$SECONDS"
+declare -A _yomu_backup_dirs=()
 for file in "${_yomu_backup_files[@]}"; do
+  # v9.2.1 备份总时限 120 秒：旧版单文件 15 秒×64 最坏 16 分钟无总闸，真机备份 630 秒实锤
+  if [ $((SECONDS - _yomu_backup_start)) -ge 120 ]; then
+    _yomu_backup_fail=$((_yomu_backup_fail + _yomu_backup_total - _yomu_backup_n))
+    break
+  fi
   relative_path="${file#$HOME/}"
-  mkdir -p "$backup_dir/$(dirname "$relative_path")"
+  _yomu_dir="${relative_path%/*}"; [ "$_yomu_dir" = "$relative_path" ] && _yomu_dir="."
+  if [ -z "${_yomu_backup_dirs[$_yomu_dir]:-}" ]; then
+    mkdir -p "$backup_dir/$_yomu_dir" 2>/dev/null; _yomu_backup_dirs[$_yomu_dir]=1
+  fi
   _yomu_prev_file="${_yomu_prev_backup:+$_yomu_prev_backup/$relative_path}"
+  _yomu_copied=0
   if [ -n "$_yomu_prev_file" ] && [ -f "$_yomu_prev_file" ] && [ -f "$file" ] \
      && [ "$(stat -c '%s %Y' "$file" 2>/dev/null)" = "$(stat -c '%s %Y' "$_yomu_prev_file" 2>/dev/null)" ]; then
-    timeout 15 cp -al "$_yomu_prev_file" "$backup_dir/$relative_path" 2>/dev/null \
-      || timeout 15 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null \
-      || warn_msg "备份跳过（超时/失败，不阻塞）：$relative_path"
-    _yomu_backup_skip=$((_yomu_backup_skip + 1))
-  else
-    timeout 15 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null || warn_msg "备份跳过（超时/失败，不阻塞）：$relative_path"
+    if timeout 5 cp -al "$_yomu_prev_file" "$backup_dir/$relative_path" 2>/dev/null; then
+      _yomu_copied=1; _yomu_backup_skip=$((_yomu_backup_skip + 1))
+    fi
   fi
+  if [ "$_yomu_copied" -eq 0 ]; then
+    timeout 5 cp -a "$file" "$backup_dir/$relative_path" 2>/dev/null && _yomu_copied=1
+  fi
+  [ "$_yomu_copied" -eq 0 ] && _yomu_backup_fail=$((_yomu_backup_fail + 1))
   _yomu_backup_n=$((_yomu_backup_n + 1))
-  _yomu_now="$(date +%s)"
   if [ -t 1 ] && [ "$_yomu_backup_total" -gt 0 ] \
-     && { [ $((_yomu_now - _yomu_backup_last_render)) -ge 2 ] || [ "$_yomu_backup_n" -eq "$_yomu_backup_total" ]; }; then
-    _yomu_backup_last_render="$_yomu_now"
+     && { [ $((SECONDS - _yomu_backup_start - _yomu_backup_last_render)) -ge 2 ] || [ "$_yomu_backup_n" -eq "$_yomu_backup_total" ]; }; then
+    _yomu_backup_last_render=$((SECONDS - _yomu_backup_start))
     yomu_beat_render "🎀 备份 $_yomu_backup_n/$_yomu_backup_total 跳$_yomu_backup_skip"
   fi
 done
 yomu_beat_release
-printf '✦ 守护低语：配置备份完成（%s/%s 个文件，增量跳过 %s），清理旧备份后进入选源\n' \
-  "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_backup_skip"
-ok_msg "旧配置已备份到：$backup_dir"
+printf '✦ 守护低语：配置备份完成（%s/%s 个文件，增量跳过 %s，失败/超时跳过 %s），清理旧备份后进入选源\n' \
+  "$_yomu_backup_n" "$_yomu_backup_total" "$_yomu_backup_skip" "$_yomu_backup_fail"
+if [ "$_yomu_backup_fail" -gt 0 ]; then
+  warn_msg "备份有 $_yomu_backup_fail 个文件未成功（已隔离不阻塞，旧备份仍在）：$backup_dir"
+else
+  ok_msg "旧配置已备份到：$backup_dir"
+fi
 # v8.2 底层：权限最小化 + 日志轮转 + 备份轮转（空间紧，防日志/备份无限膨胀）
 chmod 700 "$config_dir" "$backup_dir" 2>/dev/null || true
 for _log in "$config_dir"/*.log; do
@@ -767,20 +800,29 @@ done
 # 配置备份只留最近 5 份、OTA 备份只留最近 3 份（只动 Yōmu 自家目录，逐份报明）
 _prune_old() {
   local _keep="$1"; shift
-  local _n=0 _d
-  for _d in $(ls -dt "$@" 2>/dev/null); do
+  local _n=0 _d _m
+  # v9.2.1：不用 ls -dt 命令替换（词分割+无超时），按 mtime 降序逐个 stat
+  local _sorted
+  _sorted="$(for _d in "$@"; do
+    [ -d "$_d" ] || continue
+    printf '%s %s\n' "$(stat -c %Y "$_d" 2>/dev/null || echo 0)" "$_d"
+  done | sort -rn | cut -d' ' -f2-)"
+  [ -n "$_sorted" ] || return 0
+  while IFS= read -r _d; do
+    [ -n "$_d" ] || continue
     _n=$((_n + 1))
     if [ "$_n" -gt "$_keep" ]; then
-      # v9.0.2：旧备份可能含数千文件，rm -rf 静默数分钟曾被判卡死；心跳+120 秒熔断，超时留待下次
-      if yomu_heartbeat_run "轮转删除旧备份 $(basename "$_d")" 120 rm -rf "$_d"; then
-        ok_msg "旧备份已轮转删除（只留最近 $_keep 份）：$_d"
+      if yomu_heartbeat_run "轮转删除旧备份" 60 rm -rf "$_d"; then
+        ok_msg "旧备份已轮转删除（只留最近 $_keep 份）"
       else
-        warn_msg "旧备份删除超时/失败，已跳过不阻塞（下次安装再清理）：$_d"
+        warn_msg "旧备份删除超时/失败，已跳过不阻塞（下次安装再清理）"
       fi
     fi
-  done
+  done <<EOF_PRUNE
+$_sorted
+EOF_PRUNE
 }
-printf '✦ 心跳：清理旧备份中（每份删除有心跳与 120 秒熔断，慢存储也不会静默卡死）\n'
+printf '✦ 心跳：清理旧备份中（每份删除有心跳与 60 秒熔断）\n'
 _prune_old 5 "$HOME"/.yomu-termux-backup-*
 _prune_old 3 "$config_dir"/ota-backup/*
 
@@ -809,7 +851,7 @@ record_failure() {
   failure_count=$((failure_count + 1))
   printf '失败|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
 }
-err_tail() { tail -n 3 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-220; }
+err_tail() { tail -n 2 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-120; }
 # v8.2.3 诊断闭环：失败清单内嵌真实尾行5行+退出码+日志路径，禁止「见上方输出」
 log_dir="$config_dir/logs"; mkdir -p "$log_dir"; chmod 700 "$log_dir" 2>/dev/null || true
 err_tail5() { tail -n 5 "$1" 2>/dev/null | tr '\n|' ' ⏎ ' | cut -c1-600; }
@@ -864,7 +906,7 @@ write_apt_timeout_conf() {
 Acquire::http::Timeout "15";
 Acquire::https::Timeout "15";
 Acquire::ftp::Timeout "15";
-Acquire::Retries "1";
+Acquire::Retries "0";
 Acquire::http::Pipeline-Depth "0";
 Acquire::https::Pipeline-Depth "0";
 EOF_APT_TIMEOUT
@@ -896,23 +938,25 @@ probe_mirrors() {
   yomu_beat_acquire
   : > "$mirror_order_file"
   local _probe_start; _probe_start="$(date +%s)"
-  printf "${cyan}✦ 心跳：开始探测 %s 个候选镜像（每源限时 4 秒，整体封顶 60 秒）${reset}\n" "13"
+  printf "${cyan}✦ 探测镜像（每源 3 秒，整体封顶 45 秒）${reset}\n"
   local idx=0 line name main_url root_url x11_url t
   while IFS='|' read -r name main_url root_url x11_url; do
     idx=$((idx + 1))
     t="999"
     yomu_beat_render "✦ 选源 $name"
-    if [ $(( $(date +%s) - _probe_start )) -gt 60 ]; then
-      printf '\r\033[K  · %s：探测整体已超 60 秒封顶，跳过排到最后兜底\n' "$name"
+    if [ $(( $(date +%s) - _probe_start )) -gt 45 ]; then
+      printf '\r\033[K  · %s 超时跳过\n' "$name"
       printf '%s %02d|%s|%s|%s|%s\n' "999" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
       continue
     fi
     if command -v curl >/dev/null 2>&1; then
       # v8.2.2：测索引文件实际拉取（Range 首 1KB），连通快但索引同步异常的镜像在此暴露；
       # 要求 HTTP 200/206 且真有字节落下，否则判不可达排到最后。
-      probe_out="$(curl -sSL --connect-timeout 2 --max-time 4 -r 0-1023 -o /dev/null \
+      # v9.2.1：探 InRelease 小文件（旧版 Range 拉 Packages.gz，镜像忽略 Range 时整包下载拖慢）
+      probe_out="$(curl -sSL --connect-timeout 1 --max-time 3 -o /dev/null \
         -w '%{time_total} %{http_code} %{size_download}' \
-        "$main_url/dists/stable/main/binary-aarch64/Packages.gz" 2>/dev/null || printf '999 000 0')"
+        "$main_url/dists/stable/InRelease" 2>/dev/null)"
+      [ -n "$probe_out" ] || probe_out='999 000 0' 
       t="${probe_out%% *}"; probe_rest="${probe_out#* }"
       probe_code="${probe_rest%% *}"; probe_size="${probe_rest##* }"
       case "$t" in ''|*[!0-9.]*) t="999" ;; esac
@@ -921,9 +965,9 @@ probe_mirrors() {
     fi
     printf '%s %02d|%s|%s|%s|%s\n' "$t" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
     if [ "$t" = "999" ]; then
-      printf '\r\033[K  · %s：索引拉取不可达或异常，排到最后兜底\n' "$name"
+      printf '\r\033[K  · %s 不可达\n' "$name"
     else
-      printf '\r\033[K  · %s：%ss（索引可拉取）\n' "$name" "$t"
+      printf '\r\033[K  · %s %ss\n' "$name" "$t"
     fi
   done <<EOF_PROBE
 $(mirror_candidates)
@@ -942,7 +986,7 @@ try_mirror_at_index() {
       local update_rc=0
       YOMU_TIMEOUT_SEC="$mirror_timeout" run_with_ritual "$config_dir/.pkg-update.log" "等待 $name 索引" pkg update -y || update_rc=$?
       if [ "$update_rc" -eq 0 ]; then
-        mirror_index="$target"
+        mirror_index="$target"; YOMU_INDEX_FRESH=1
         ok_msg "软件源已选定：$name（pkg update 成功）"
         return 0
       fi
@@ -963,10 +1007,23 @@ select_mirror_and_update() {
     ok_msg "检测到代理环境变量：已尊重现有代理，不覆盖、不显示凭据。"
   fi
   probe_mirrors
-  local total idx
+  local total idx _reachable _tried=0 _sel_start="$SECONDS"
   total="$(wc -l < "$mirror_order_file" | tr -d ' ')"
+  _reachable="$(awk '$1 < 999 {n++} END {print n+0}' "$mirror_order_file" 2>/dev/null)"
   idx=1
   while [ "$idx" -le "$total" ]; do
+    # v9.2.1：有可达镜像时绝不试不可达的（旧版 13 源×45 秒最坏近 10 分钟）；
+    # 选源总预算 240 秒封顶，超限离线继续配置不整停。
+    if [ $((SECONDS - _sel_start)) -ge 240 ]; then
+      warn_msg "选源总预算 240 秒已用尽，离线继续配置阶段。"
+      break
+    fi
+    _t_at_idx="$(sed -n "${idx}p" "$mirror_order_file" | awk '{print $1}')"
+    if [ "${_reachable:-0}" -gt 0 ] && [ "${_t_at_idx:-999}" = "999" ]; then
+      idx=$((idx + 1)); continue
+    fi
+    if [ "${_reachable:-0}" -eq 0 ] && [ "$_tried" -ge 2 ]; then break; fi
+    _tried=$((_tried + 1))
     if try_mirror_at_index "$idx"; then
       return 0
     fi
@@ -1025,7 +1082,7 @@ export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 GIT_TERMINAL_PRO
 apt_keep_opts=(-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef)
 link_repair_done=0
 pending_upgrade_count() {
-  apt list --upgradable 2>/dev/null | tail -n +2 | wc -l | tr -d ' '
+  timeout 15 apt list --upgradable 2>/dev/null | tail -n +2 | wc -l | tr -d ' '
 }
 full_upgrade_latest() {
   # $1=原因。全量升到源最新同一代；失败只记录不整停。两轮 update/upgrade+修复。
@@ -1037,7 +1094,11 @@ full_upgrade_latest() {
   section "最新前沿 · 全量升级到最新（$reason）"
   for round in 1 2; do
     printf "${purple}✦ 全量升级第 %s 轮：pkg update → pkg upgrade（保留现有配置）→ dpkg 修复 → fix-broken${reset}\n" "$round"
-    YOMU_TIMEOUT_SEC=120 run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
+    if [ "$round" -eq 1 ] && [ "${YOMU_INDEX_FRESH:-0}" -eq 1 ]; then
+      ok_msg "索引刚选源更新过，跳过重复 pkg update。"
+    else
+      YOMU_TIMEOUT_SEC=90 run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
+    fi
     YOMU_TIMEOUT_SEC=900 run_logged_ritual "全量升级软件包" pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "全量升级未完全成功（第 $round 轮），继续配置修复。"; step_failed=1; }
     YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
     YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
@@ -25831,12 +25892,25 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.2.0 窄屏防刷屏版主安装器（完整包含 v9.1.3，版本 9.2.0）
+- `yomu-termux-install.sh`：v9.2.1 备份与更新源彻查版主安装器（完整包含 v9.2.0，版本 9.2.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.2.1 备份与更新源彻查版（防挂起 · 杀进程树 · 日志尾行）
+- 逐行彻查备份与更新源：后台命令 stdin 接 /dev/null（读 tty 被 SIGTTIN
+  挂起是真机 suspended 实锤）；超时递归杀全部后代（孤儿 apt 占 dpkg 锁
+  致换源连环失败）；日志只回显尾部 15 行（全量 cat 数千行刷屏拖卡）；
+  ok/warn/fail 引号错配吞定义修复；心跳免 fork python、列数缓存、看门狗
+  4 秒。备份总时限 120 秒+单文件 5 秒+失败计数诚实汇总，补 .zshenv 与
+  首页模块配置，轮转不用 ls 词分割。选源探 InRelease 小文件每源 3 秒、
+  有可达镜像不试不可达、总预算 240 秒、选源后不重复 pkg update。
+- Backup/index deep audit: stdin /dev/null (no SIGTTIN hang), recursive
+  process-tree kill (no orphan apt holding dpkg lock), log tail only,
+  quote-mismatch fix, fork-free heartbeat, 120s backup deadline,
+  InRelease probing, 240s mirror budget, no redundant pkg update.
 
 ## v9.2.0 窄屏防刷屏版（宽度截断 · 唯一输出源 · 2 秒节流）
 - 真机验收 0 分：备份与更新源阶段无限刷屏、OTA 安装失败、Android 极其
