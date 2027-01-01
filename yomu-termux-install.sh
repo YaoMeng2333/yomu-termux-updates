@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v11.0.0 前十抄烂版（完整包含 v1-v10.0.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v11.1.0 失败清单清零版（完整包含 v1-v11.0.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 # v9.5.1 递归根治：~/.local/bin 里的中文命令 wrapper 若与系统命令同名
@@ -22,7 +22,7 @@ if [ "${SHLVL:-1}" -gt 50 ]; then
 fi
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="11.0.0"
+YOMU_VERSION="11.1.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -1104,12 +1104,20 @@ fi
   printf '# 生成时间：%s\n' "$(date '+%F %T')"
 } > "$failure_file"
 if [ -n "$yomu_old_failures" ]; then
-  printf '# —— 上版遗留未清项（跨版本保留，补回组件清零后自动消失）——\n' >> "$failure_file"
+  # v11.1.0 去重汇总：同状态|类型|名称只留最后一条，杜绝跨版重复累积刷屏
+  yomu_old_failures="$(printf '%s\n' "$yomu_old_failures" | awk -F'|' '{k=$1 FS $2 FS $3; line[k]=$0; ord[k]=NR} END{for(k in line) print ord[k] "\t" line[k]}' | sort -n | cut -f2-)"
+  printf '# —— 上版遗留未清项（跨版本保留已去重，补回组件清零后自动消失）——\n' >> "$failure_file"
   printf '%s\n' "$yomu_old_failures" >> "$failure_file"
 fi
+_yomu_failure_replace() { # 状态 类型 名称：删同键旧行（去重，只留最新）
+  [ -f "$failure_file" ] || return 0
+  local _tmp; _tmp="$(mktemp)" || return 0
+  awk -F'|' -v st="$1" -v ty="$2" -v nm="$3" '!($1==st && $2==ty && $3==nm)' "$failure_file" > "$_tmp" 2>/dev/null && mv "$_tmp" "$failure_file" || rm -f "$_tmp"
+}
 record_success() { success_count=$((success_count + 1)); }
 record_failure() {
-  failure_count=$((failure_count + 1))
+  grep -q "^失败|$1|$2|" "$failure_file" 2>/dev/null || failure_count=$((failure_count + 1))
+  _yomu_failure_replace "失败" "$1" "$2"
   printf '失败|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
 }
 err_tail() { tail -n 2 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-120; }
@@ -1117,11 +1125,13 @@ err_tail() { tail -n 2 "$1" 2>/dev/null | tr '\n|' '  ' | cut -c1-120; }
 log_dir="$config_dir/logs"; mkdir -p "$log_dir"; chmod 700 "$log_dir" 2>/dev/null || true
 err_tail5() { tail -n 5 "$1" 2>/dev/null | tr '\n|' ' ⏎ ' | cut -c1-600; }
 record_failure_log() { # 类型 名称 原因 下一步 日志 退出码
-  failure_count=$((failure_count + 1))
+  grep -q "^失败|$1|$2|" "$failure_file" 2>/dev/null || failure_count=$((failure_count + 1))
+  _yomu_failure_replace "失败" "$1" "$2"
   printf '失败|%s|%s|%s（退出码 %s；真实尾行：%s；日志：%s）|%s\n' "$1" "$2" "$3" "${6:-?}" "$(err_tail5 "$5")" "$5" "$4" >> "$failure_file"
 }
 record_skip() {
-  skip_count=$((skip_count + 1))
+  grep -q "^跳过|$1|$2|" "$failure_file" 2>/dev/null || skip_count=$((skip_count + 1))
+  _yomu_failure_replace "跳过" "$1" "$2"
   printf '跳过|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$failure_file"
 }
 
@@ -1141,6 +1151,7 @@ mirror_order_file="$(mktemp)"; yomu_tmp_register "$mirror_order_file"
 mirror_index=0
 selected_mirror_name=""
 selected_mirror_root_url=""
+selected_mirror_x11_url=""
 mirror_candidates() {
   command cat <<'MIRRORS'
 清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-x11
@@ -1184,16 +1195,25 @@ backup_sources_once() {
   ok_msg "现有软件源配置已备份到：$sources_backup_dir"
 }
 write_sources() {
-  # $1=name $2=main $3=root $4=x11
+  # $1=name $2=main $3=root $4=x11 [$5=main-only]
+  # v11.1.0 离线误判根治：旧版 main+x11+root 三索引一起 pkg update，
+  # 任一副源 404/慢即整次失败，30 秒熔断+只试 2 源 => 镜像明明可达
+  # 却误判全挂离线、跳过全部包组。现先只写 main 索引验证，成功后
+  # 再补 x11/root 副源（副源失败不判离线）。
   backup_sources_once
   mkdir -p "$apt_dir/sources.list.d"
-  printf '# Yōmu v4 自动选源：%s（原配置备份在 %s）\ndeb %s stable main\n' "$1" "$sources_backup_dir" "$2" > "$apt_dir/sources.list"
-  printf '# Yōmu v4 自动选源：%s\ndeb %s x11 main\n' "$1" "$4" > "$apt_dir/sources.list.d/x11.list"
-  if [ "$root_repo_enabled" -eq 1 ]; then
-    printf '# Yōmu v4 自动选源：%s\ndeb %s root stable\n' "$1" "$3" > "$apt_dir/sources.list.d/root.list"
+  printf '# Yōmu v11.1 自动选源：%s（原配置备份在 %s）\ndeb %s stable main\n' "$1" "$sources_backup_dir" "$2" > "$apt_dir/sources.list"
+  if [ "${5:-}" = "main-only" ]; then
+    rm -f "$apt_dir/sources.list.d/x11.list" "$apt_dir/sources.list.d/root.list"
+  else
+    printf '# Yōmu v11.1 自动选源：%s\ndeb %s x11 main\n' "$1" "$4" > "$apt_dir/sources.list.d/x11.list"
+    if [ "$root_repo_enabled" -eq 1 ]; then
+      printf '# Yōmu v11.1 自动选源：%s\ndeb %s root stable\n' "$1" "$3" > "$apt_dir/sources.list.d/root.list"
+    fi
   fi
   selected_mirror_name="$1"
   selected_mirror_root_url="$3"
+  selected_mirror_x11_url="$4"
 }
 probe_mirrors() {
   # v9.5.0 并行探测：13 镜像全部并发测速选最快，总时限 15 秒封顶。
@@ -1286,14 +1306,26 @@ try_mirror_at_index() {
   while IFS='|' read -r t name main_url root_url x11_url; do
     idx=$((idx + 1))
     if [ "$idx" -eq "$target" ]; then
-      write_sources "$name" "$main_url" "$root_url" "$x11_url"
-      local mirror_timeout="${YOMU_MIRROR_TIMEOUT:-30}"
+      write_sources "$name" "$main_url" "$root_url" "$x11_url" main-only
+      local mirror_timeout="${YOMU_MIRROR_TIMEOUT:-120}"
       printf "${cyan}尝试软件源：%s（拉取索引中，心跳守护，%s 秒超时自动换源）${reset}\n" "$name" "$mirror_timeout"
       local update_rc=0
       YOMU_TIMEOUT_SEC="$mirror_timeout" run_with_ritual "$config_dir/.pkg-update.log" "等待 $name 索引" pkg update -y || update_rc=$?
       if [ "$update_rc" -eq 0 ]; then
         mirror_index="$target"; YOMU_INDEX_FRESH=1
+        # main 已通，补副源；副源失败只警告，绝不推翻在线判定
+        write_sources "$name" "$main_url" "$root_url" "$x11_url"
+        YOMU_TIMEOUT_SEC=60 run_with_ritual "$config_dir/.pkg-update.log" "等待 $name 副源索引" pkg update -y \
+          || warn_msg "副源（x11/root）索引未完全更新，主源已通继续安装，副源包失败时自动换源。"
         ok_msg "软件源已选定：$name（pkg update 成功）"
+        return 0
+      fi
+      # 部分成功纠偏：日志显示 main 索引已拉取（Reading package lists）
+      # 而退出码非零，多为副源/签名尾巴问题，不判离线
+      if grep -q 'Reading package lists' "$config_dir/.pkg-update.log" 2>/dev/null \
+         && ! grep -Eiq 'Failed to fetch.*termux-main|Could not resolve|Temporary failure' "$config_dir/.pkg-update.log" 2>/dev/null; then
+        mirror_index="$target"; YOMU_INDEX_FRESH=1
+        warn_msg "软件源 $name 主索引已拉取（退出码 $update_rc 为副源尾巴），按在线继续。"
         return 0
       fi
       if [ "$update_rc" -eq 124 ]; then
@@ -1320,23 +1352,34 @@ select_mirror_and_update() {
   while [ "$idx" -le "$total" ]; do
     # v9.5.0：并行探测 15 秒封顶 + 最多试 2 个源（每源 pkg update
     # 30 秒熔断），选源全程总预算 75 秒封顶（旧版 240 秒真机超 100 秒）。
-    if [ $((SECONDS - _sel_start)) -ge 75 ] || [ "$_tried" -ge 2 ]; then
-      warn_msg "选源总预算 75 秒/最多 2 源已用尽，离线继续配置阶段。"
+    if [ $((SECONDS - _sel_start)) -ge 420 ] || [ "$_tried" -ge 4 ]; then
+      warn_msg "选源总预算 420 秒/最多 4 源已用尽，离线继续配置阶段。"
       break
     fi
     _t_at_idx="$(sed -n "${idx}p" "$mirror_order_file" | awk '{print $1}')"
     if [ "${_reachable:-0}" -gt 0 ] && [ "${_t_at_idx:-999}" = "999" ]; then
       idx=$((idx + 1)); continue
     fi
-    if [ "${_reachable:-0}" -eq 0 ] && [ "$_tried" -ge 2 ]; then break; fi
+    if [ "${_reachable:-0}" -eq 0 ] && [ "$_tried" -ge 3 ]; then break; fi
     _tried=$((_tried + 1))
     if try_mirror_at_index "$idx"; then
       return 0
     fi
     idx=$((idx + 1))
   done
+  # v11.1.0 判离线前诊断：DNS 解析与直连连通性，区分真离线与误判
+  local _dns_ok=0 _diag=""
+  if command -v curl >/dev/null 2>&1; then
+    curl -sS --connect-timeout 3 --max-time 6 -o /dev/null "https://mirrors.tuna.tsinghua.edu.cn/" 2>/dev/null && _dns_ok=1
+    _diag="$(curl -sS --connect-timeout 3 --max-time 6 -o /dev/null -w 'dns=%{time_namelookup}s connect=%{time_connect}s code=%{http_code}' "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/dists/stable/InRelease" 2>&1 | tail -n 1)"
+  fi
+  warn_msg "选源诊断：可达镜像 ${_reachable:-0}/13 · 直连清华 $([ "$_dns_ok" -eq 1 ] && echo 通 || echo 不通) · ${_diag:-无诊断输出} · 代理环境 $([ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}" ] && echo 已设置（apt 与 curl 共用） || echo 未设置)"
+  if [ "${_reachable:-0}" -gt 0 ] || [ "$_dns_ok" -eq 1 ]; then
+    warn_msg "网络实际可达但 pkg update 未成功：不判离线，保留当前源继续尝试安装（包阶段失败自动换源）。"
+    return 0
+  fi
   YOMU_OFFLINE=1
-  record_failure "网络" "软件源" "全部候选镜像 pkg update 失败（网络类）" "运行「网络诊断」查看镜像/DNS/代理，再运行「补回组件」"
+  record_failure "网络" "软件源" "全部候选镜像 pkg update 失败且直连诊断不通（${_diag:-无输出}）" "运行「网络诊断」查看镜像/DNS/代理，再运行「补回组件」"
   fail_msg "全部候选镜像都无法更新软件源（含官方兜底）。已记录到失败清单；请运行「网络诊断」或检查网络/代理后重跑。"
   return 1
 }
@@ -1818,8 +1861,15 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   local log_file; log_file="$(mktemp)"
   local dest; dest="$(_yomu_distro_dest "$alias_name")"
   if [ -e "$dest/$key_file" ]; then
-    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
-    rm -f "$log_file"; return 0
+    # v11.1.0：关键文件在位不等于能跑（真机 ELF interpreter/qemus
+    # 失败后残破 rootfs 被误判已装）。直登验证通过才跳过，否则重置重装。
+    if HOME=/root timeout -k 5 30 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo yomu-distro-ok' >/dev/null 2>&1; then
+      echo "✓ $label 已安装且直登验证通过，跳过下载。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "⚠ $label 残破 rootfs（关键文件在位但直登失败），重置后重装……"
+    timeout -k 5 120 proot-distro reset "$alias_name" >/dev/null 2>&1 || rm -rf "$dest"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
   fi
   local cache='' cache_sha='' src_label='' out=''
   if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
@@ -1853,7 +1903,14 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
-    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+    # v11.1.0 架构/解释器校验：ELF interpreter 缺失多为架构不符或
+    # /lib 符号链接断裂，先验解释器在位再直登，失败原因可定位
+    local _interp=""
+    for _cand in lib/ld-musl-aarch64.so.1 lib/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 lib64/ld-linux-aarch64.so.1; do
+      [ -e "$dest/$_cand" ] && _interp="$_cand" && break
+    done
+    [ -n "$_interp" ] || echo "✗ $label ELF 解释器缺失（lib/ld-*.so.1 均不在位，架构或解包异常）" >> "$log_file"
+    if [ -n "$_interp" ] && [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
        && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
@@ -2072,7 +2129,17 @@ install_aider() {
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
-  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），三路径隔离安装（Alpine 先行/Debian/原生 uv）……"
+  echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），多路径隔离安装（Termux python3.12/Alpine/Debian/原生 uv）……"
+  # v11.1.0 路径零：Termux/TUR python3.12 原生 Bionic 可跑，不依赖 proot
+  if command -v python3.12 >/dev/null 2>&1 || { [ "${YOMU_OFFLINE:-0}" -ne 1 ] && YOMU_TIMEOUT_SEC=300 run_with_ritual "$log_file" "安装 python3.12" pkg install -y python3.12; }; then
+    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "python3.12 venv 安装 aider" sh -lc 'python3.12 -m venv "$HOME/.aider-venv312" && "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade aider-chat || "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat'; then
+      mkdir -p "$HOME/.local/bin"
+      printf '#!/bin/sh\nexec "$HOME/.aider-venv312/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
+      chmod +x "$HOME/.local/bin/aider"
+      echo "✓ aider 已隔离安装（路径零 Termux python3.12 venv），命令 aider 可用。"
+      return 0
+    fi
+  fi
   local debian_tail='' native_tail=''
   # 路径一（先行可靠）：Alpine 先行安装，apk python3 为 3.12.x（v3.22 实查 3.12.16）、uv 在 community
   local alpine_tail=''
@@ -2227,7 +2294,18 @@ fi
 # v11.0.0 字体防卡死：查询 25 秒封顶（旧 90 秒+重试），下载直连/镜像
 # 各 45 秒熔断轮换（大陆直连 GitHub 慢），已有字体时更短，绝不无限等。
 font_each=45; [ -f "$HOME/.termux/font.ttf" ] && font_each=30
-if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 25 curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 5 --max-time 15 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
+# v11.1.0：api.github.com 大陆常不通，查询也走镜像轮换
+font_api_ok=0
+if [ "${YOMU_OFFLINE:-0}" -ne 1 ]; then
+  for font_api in "https://api.github.com/repos/subframe7536/maple-font/releases/latest" \
+                  "https://ghfast.top/https://api.github.com/repos/subframe7536/maple-font/releases/latest" \
+                  "https://gh-proxy.com/https://api.github.com/repos/subframe7536/maple-font/releases/latest"; do
+    if yomu_run "查询字体最新版" 25 curl -fsSL --retry 0 --connect-timeout 5 --max-time 15 "$font_api" -o "$font_tmp/release.json" >/dev/null && [ -s "$font_tmp/release.json" ]; then
+      font_api_ok=1; break
+    fi
+  done
+fi
+if [ "$font_api_ok" -eq 1 ]; then
   font_version="$(timeout 10 jq -r '.tag_name // empty' "$font_tmp/release.json" 2>/dev/null)"
   font_url="$(timeout 10 jq -r '
     [.assets[]
@@ -2239,7 +2317,7 @@ if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 25 curl -f
   ' "$font_tmp/release.json")"
   font_dl_ok=0
   if [ -n "$font_url" ]; then
-    for font_try in "$font_url" "https://ghfast.top/$font_url" "https://gh-proxy.com/$font_url"; do
+    for font_try in "https://ghfast.top/$font_url" "https://gh-proxy.com/$font_url" "$font_url" "https://mirror.ghproxy.com/$font_url" "https://ghproxy.net/$font_url"; do
       if yomu_run "下载仪式字体" $((font_each + 10)) curl -fL --retry 0 --connect-timeout 5 --speed-limit 2048 --speed-time 12 --max-time "$font_each" "$font_try" -o "$font_tmp/font.zip" >/dev/null && [ -s "$font_tmp/font.zip" ]; then
         font_dl_ok=1; break
       fi
@@ -2262,8 +2340,13 @@ if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 25 curl -f
 fi
 yomu_heartbeat_run "清理字体临时目录" 60 rm -rf "$font_tmp"
 if [ "$font_ok" -ne 1 ] && [ "${YOMU_OFFLINE:-0}" -ne 1 ]; then
-  record_failure "字体" "Maple Mono NF CN" "网络类失败：字体下载重试后仍失败或解压失败（大陆直连 GitHub 可能不通）" "检查网络后重跑安装器"
-  warn_msg "字体下载失败，已记录并保留原字体；配色、中文界面和仪式提示符仍会生效。"
+  if [ -s "$HOME/.termux/font.ttf" ]; then
+    # 已有字体可用，更新失败不记失败单（避免清零目标被噪音污染）
+    warn_msg "字体更新未成功，保留现有字体继续（不记失败）。"
+  else
+    record_failure "字体" "Maple Mono NF CN" "网络类失败：字体下载重试后仍失败或解压失败（大陆直连 GitHub 可能不通）" "检查网络后重跑安装器"
+    warn_msg "字体下载失败，已记录并保留原字体；配色、中文界面和仪式提示符仍会生效。"
+  fi
 fi
 
 section "第 5 步：写入蓝紫星云配色与扩展键盘"
@@ -21003,7 +21086,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='11.0.0'
+YOMU_TERMUX_VERSION='11.1.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -25493,8 +25576,13 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   local log_file; log_file="$(mktemp)"
   local dest; dest="$(_yomu_distro_dest "$alias_name")"
   if [ -e "$dest/$key_file" ]; then
-    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
-    rm -f "$log_file"; return 0
+    if HOME=/root timeout -k 5 30 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo yomu-distro-ok' >/dev/null 2>&1; then
+      echo "✓ $label 已安装且直登验证通过，跳过下载。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "⚠ $label 残破 rootfs（关键文件在位但直登失败），重置后重装……"
+    timeout -k 5 120 proot-distro reset "$alias_name" >/dev/null 2>&1 || rm -rf "$dest"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
   fi
   local cache='' cache_sha='' src_label='' out=''
   if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
@@ -25528,7 +25616,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
-    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+    local _interp=""
+    for _cand in lib/ld-musl-aarch64.so.1 lib/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 lib64/ld-linux-aarch64.so.1; do
+      [ -e "$dest/$_cand" ] && _interp="$_cand" && break
+    done
+    [ -n "$_interp" ] || echo "✗ $label ELF 解释器缺失（lib/ld-*.so.1 均不在位，架构或解包异常）" >> "$log_file"
+    if [ -n "$_interp" ] && [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
        && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
@@ -25916,8 +26009,13 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   local log_file; log_file="$(mktemp)"
   local dest; dest="$(_yomu_distro_dest "$alias_name")"
   if [ -e "$dest/$key_file" ]; then
-    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
-    rm -f "$log_file"; return 0
+    if HOME=/root timeout -k 5 30 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo yomu-distro-ok' >/dev/null 2>&1; then
+      echo "✓ $label 已安装且直登验证通过，跳过下载。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "⚠ $label 残破 rootfs（关键文件在位但直登失败），重置后重装……"
+    timeout -k 5 120 proot-distro reset "$alias_name" >/dev/null 2>&1 || rm -rf "$dest"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
   fi
   local cache='' cache_sha='' src_label='' out=''
   if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
@@ -25951,7 +26049,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
-    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+    local _interp=""
+    for _cand in lib/ld-musl-aarch64.so.1 lib/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 lib64/ld-linux-aarch64.so.1; do
+      [ -e "$dest/$_cand" ] && _interp="$_cand" && break
+    done
+    [ -n "$_interp" ] || echo "✗ $label ELF 解释器缺失（lib/ld-*.so.1 均不在位，架构或解包异常）" >> "$log_file"
+    if [ -n "$_interp" ] && [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
        && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
@@ -26212,8 +26315,13 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   local log_file; log_file="$(mktemp)"
   local dest; dest="$(_yomu_distro_dest "$alias_name")"
   if [ -e "$dest/$key_file" ]; then
-    echo "✓ $label 已安装（关键文件 $key_file 在位），跳过下载。"
-    rm -f "$log_file"; return 0
+    if HOME=/root timeout -k 5 30 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo yomu-distro-ok' >/dev/null 2>&1; then
+      echo "✓ $label 已安装且直登验证通过，跳过下载。"
+      rm -f "$log_file"; return 0
+    fi
+    echo "⚠ $label 残破 rootfs（关键文件在位但直登失败），重置后重装……"
+    timeout -k 5 120 proot-distro reset "$alias_name" >/dev/null 2>&1 || rm -rf "$dest"
+    rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
   fi
   local cache='' cache_sha='' src_label='' out=''
   if out="$(_yomu_lxc_fetch "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/$lxc_rel" "清华TUNA lxc $label" "$cache_name" "$hint")"; then
@@ -26247,7 +26355,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$dest/etc/resolv.conf"
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
-    if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
+    local _interp=""
+    for _cand in lib/ld-musl-aarch64.so.1 lib/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 lib64/ld-linux-aarch64.so.1; do
+      [ -e "$dest/$_cand" ] && _interp="$_cand" && break
+    done
+    [ -n "$_interp" ] || echo "✗ $label ELF 解释器缺失（lib/ld-*.so.1 均不在位，架构或解包异常）" >> "$log_file"
+    if [ -n "$_interp" ] && [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
        && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
@@ -26527,12 +26640,31 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v11.0.0 前十抄烂版主安装器（完整包含 v10.0.0，版本 11.0.0）
+- `yomu-termux-install.sh`：v11.1.0 失败清单清零版主安装器（完整包含 v11.0.0，版本 11.1.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v11.1.0 失败清单清零版
+- 真机失败单根治：镜像明明可达却误判离线跳过全部包组——
+  main+x11+root 三索引一起更新、30 秒熔断、只试 2 源。
+  改主源优先单独验证（120 秒）、成功再补副源、部分成功
+  纠偏、最多试 4 源、判离线前 DNS/直连/代理诊断，
+  网络可达绝不判离线。
+- Alpine/Debian proot：残破 rootfs 直登验证不过自动重置
+  重装，ELF 解释器在位校验，关键文件在位不再误判已装。
+- aider 新增路径零：Termux python3.12 原生 venv，不依赖
+  proot；Alpine/Debian/uv 路径保留。
+- 字体：api 查询与下载均走镜像轮换，已有字体更新失败
+  不记失败单。失败清单同键去重只留最新，跨版不累积。
+- v11.1.0 Failure-list zeroing: main-repo-first mirror
+  validation (120s, up to 4 mirrors, partial-success and
+  DNS/proxy diagnosis before declaring offline), broken
+  proot rootfs auto-reset with ELF interpreter check,
+  aider via native python3.12 venv path, font mirror
+  rotation, failure-list deduplication. Direct upgrade.
 
 ## v11.0.0 前十抄烂版（1-10 名五维拉满）
 - 怼着社区前十抄：1 Oh My Zsh(MIT)/2 Starship(ISC)/

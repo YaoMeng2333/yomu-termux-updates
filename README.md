@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v11.0.0 前十抄烂版 / Top-10 Five-Dimension Parity · Latest
+## v11.1.0 失败清单清零版 / Failure-List Zeroing · Latest
+
+真机失败单根治：镜像可达却误判离线跳过全部包组（主源优先单独验证 120 秒、成功补副源、部分成功纠偏、最多试 4 源、判离线前 DNS/直连/代理诊断）；Alpine/Debian 残破 rootfs 自动重置+ELF 解释器校验；aider 新增 python3.12 原生 venv 路径；字体镜像轮换；失败清单去重。Fixes false-offline misjudgment, broken proot rootfs, aider and font paths, and failure-list duplication.
+
+## v11.0.0 前十抄烂版 / Top-10 Five-Dimension Parity
 
 怼着社区 1-10 名抄烂：Oh My Zsh/Starship/Powerlevel10k/Zinit/Prezto/Antigen/Zplug/Fish（只学设计）/Oh My Fish/gum，五维拉满，新增中文命令前十对照/前十体检。真机修复 /proc/loadavg Permission denied 刷屏（探一次静默降级）与字体下载卡死（查询 25 秒封顶、镜像轮换熔断）。Top-10 parity; fixes loadavg spam and font hang. Design-level borrowing, first-party original, license compliant.
 

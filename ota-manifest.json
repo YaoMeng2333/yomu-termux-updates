@@ -1,10 +1,10 @@
 {
-  "version": "11.0.0",
+  "version": "11.1.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "038e8162e103781c02ee7ee285a5f22753eb36054876006c50eecb47ecda1d35",
-  "size": 1901106,
-  "changelog_zh": "v11.0.0 前十抄烂版：怼着社区1-10名 Oh My Zsh/Starship/Powerlevel10k/Zinit/Prezto/Antigen/Zplug/Fish(只学设计)/Oh My Fish/gum 五维拉满，新增「前十对照」「前十体检」。真机修复：/proc/loadavg Permission denied 刷屏（启动探一次、不可读静默降级）；字体下载卡死（查询25秒封顶、直连/ghfast/gh-proxy镜像各45秒熔断轮换、失败保留原字体）。设计借鉴第一方原创，许可证合规。老版本直跳。",
-  "changelog_en": "v11.0.0 Top-10 Five-Dimension Parity: benchmarked against OMZ/Starship/p10k/Zinit/Prezto/Antigen/Zplug/Fish(design only)/OMF/gum, new 前十对照/前十体检 commands. Fixes /proc/loadavg permission-denied spam (probe once, silent degrade) and font-download hang (25s query cap, mirror rotation with per-source circuit breaker, keep old font on failure). Design-level borrowing, first-party original, license compliant. Direct upgrade.",
+  "sha256": "c915d93ba542890508f77bce0d136c1f18911077601fcb5fd44925b888eafce6",
+  "size": 1910992,
+  "changelog_zh": "v11.1.0 失败清单清零版：真机失败单根治——镜像可达却误判离线跳过全部包组（改主源优先单独验证120秒、成功补副源、部分成功纠偏、最多试4源、判离线前DNS/直连/代理诊断，网络可达绝不判离线）；Alpine/Debian残破rootfs直登验证不过自动重置重装+ELF解释器校验；aider新增Termux python3.12原生venv路径零；字体api与下载镜像轮换、已有字体更新失败不记失败；失败清单同键去重只留最新。老版本直跳。",
+  "changelog_en": "v11.1.0 Failure-list zeroing: fixes false-offline misjudgment that skipped all package groups (main-repo-first validation 120s, secondary repos after, partial-success correction, up to 4 mirrors, DNS/direct/proxy diagnosis before declaring offline); broken Alpine/Debian rootfs auto-reset with ELF interpreter check; aider via native python3.12 venv; font API/download mirror rotation; failure-list deduplication. Direct upgrade.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T11:05:00+08:00"
+  "published_at": "2027-01-01T11:30:00+08:00"
 }
