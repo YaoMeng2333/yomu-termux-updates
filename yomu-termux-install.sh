@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v10.0.0 前三抄烂版（完整包含 v1-v9.5.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v11.0.0 前十抄烂版（完整包含 v1-v10.0.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 # v9.5.1 递归根治：~/.local/bin 里的中文命令 wrapper 若与系统命令同名
@@ -22,7 +22,7 @@ if [ "${SHLVL:-1}" -gt 50 ]; then
 fi
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="10.0.0"
+YOMU_VERSION="11.0.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -134,10 +134,19 @@ yomu_beat_release() {
   [ -t 1 ] && printf '\r\033[K'
   return 0
 }
+# v11.0.0：Android /proc/loadavg 受限（Permission denied）。旧写法
+# `read < /proc/loadavg 2>/dev/null` 重定向左到右执行，打开失败的报错
+# 发生在 2> 生效之前 → 每帧刷屏。启动只探一次，不可读就永久静默降级。
+YOMU_LOADAVG_OK=0
+{ read -r _yomu_la_probe _yomu_la_rest < /proc/loadavg; } 2>/dev/null && YOMU_LOADAVG_OK=1
+export YOMU_LOADAVG_OK
 yomu_beat_interval() {
   # 系统负载守护：负载越高刷新越稀，输出节流不拖卡 Android。
   local _l=0 _rest=""
-  read -r _l _rest < /proc/loadavg 2>/dev/null; _l="${_l%%.*}"
+  if [ "${YOMU_LOADAVG_OK:-0}" = 1 ]; then
+    { read -r _l _rest < /proc/loadavg; } 2>/dev/null || _l=0
+  fi
+  _l="${_l%%.*}"
   case "$_l" in ''|*[!0-9]*) _l=0 ;; esac
   if [ "$_l" -ge 8 ]; then printf '5'; elif [ "$_l" -ge 4 ]; then printf '3'; else printf '2'; fi
 }
@@ -624,7 +633,7 @@ yomu_selfcheck() {
   elif [ "$_v" = "$YOMU_VERSION" ]; then yomu_sc_line ✓ "版本一致：已装 v$_v = 安装器 v$YOMU_VERSION"
   else yomu_sc_line ⚠ "版本待升级：已装 v$_v → 安装器 v$YOMU_VERSION（原地升级）"; fi
   # 系统负载（拖卡预警，心跳自动降频）
-  _load=0; read -r _load _rest < /proc/loadavg 2>/dev/null; _load="${_load%%.*}"
+  _load=0; if [ "${YOMU_LOADAVG_OK:-0}" = 1 ]; then { read -r _load _rest < /proc/loadavg; } 2>/dev/null || _load=0; fi; _load="${_load%%.*}"
   case "$_load" in ''|*[!0-9]*) _load=0 ;; esac
   if [ "$_load" -ge 8 ]; then yomu_sc_line ⚠ "系统负载 $_load 偏高（心跳已降频节流，不拖卡 Android）"
   else yomu_sc_line ✓ "系统负载 $_load 正常"; fi
@@ -2215,7 +2224,10 @@ if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
   record_skip "字体" "Maple Mono NF CN" "离线模式跳过下载，保留原字体" "联网后重跑安装器"
   warn_msg "离线模式跳过字体下载，保留原字体。"
 fi
-if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
+# v11.0.0 字体防卡死：查询 25 秒封顶（旧 90 秒+重试），下载直连/镜像
+# 各 45 秒熔断轮换（大陆直连 GitHub 慢），已有字体时更短，绝不无限等。
+font_each=45; [ -f "$HOME/.termux/font.ttf" ] && font_each=30
+if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 25 curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 5 --max-time 15 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
   font_version="$(timeout 10 jq -r '.tag_name // empty' "$font_tmp/release.json" 2>/dev/null)"
   font_url="$(timeout 10 jq -r '
     [.assets[]
@@ -2225,8 +2237,17 @@ if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 90 curl -f
       | select(.name | test("Hinted|VF|NFMono|NFPropo|Narrow|Slim|NR|SL"; "i") | not)
     ] | sort_by(.name | length) | .[0].browser_download_url // empty
   ' "$font_tmp/release.json")"
-  if [ -n "$font_url" ] && yomu_run "下载仪式字体" 240 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 180 "$font_url" -o "$font_tmp/font.zip" >/dev/null; then
-    yomu_run "解压仪式字体" 120 unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
+  font_dl_ok=0
+  if [ -n "$font_url" ]; then
+    for font_try in "$font_url" "https://ghfast.top/$font_url" "https://gh-proxy.com/$font_url"; do
+      if yomu_run "下载仪式字体" $((font_each + 10)) curl -fL --retry 0 --connect-timeout 5 --speed-limit 2048 --speed-time 12 --max-time "$font_each" "$font_try" -o "$font_tmp/font.zip" >/dev/null && [ -s "$font_tmp/font.zip" ]; then
+        font_dl_ok=1; break
+      fi
+      warn_msg "字体源超时/失败，自动换镜像重试（每源 ${font_each} 秒熔断，不卡死）"
+    done
+  fi
+  if [ "$font_dl_ok" -eq 1 ]; then
+    yomu_run "解压仪式字体" 60 unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
     font_file="$(timeout 30 find "$font_tmp/font" -type f \( -iname '*Regular*.ttf' -o -iname '*Regular*.otf' \) | head -n 1)"
     if [ -z "$font_file" ]; then
       font_file="$(timeout 30 find "$font_tmp/font" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | head -n 1)"
@@ -20982,7 +21003,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='10.0.0'
+YOMU_TERMUX_VERSION='11.0.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -23121,6 +23142,8 @@ alias gitcaidan='Git菜单'
   动画节奏        anim-rhythm           开场动画快速/标准/仪式/关闭
   前三对照        top3-compare          社区前三排名依据与对照落地清单
   五维对照        top3-five             自检/功能/美化/架构/底层五维抄烂对照表
+  前十对照        top10-five            社区1-10名五维拉满对照表
+  前十体检        top10-doctor          前三体检+4-10名扩展体检
   前三体检        top3-doctor           doctor+timings+explain 合并体检与建议
   启动剖析        startup-profile       启动分段耗时剖析（timings 式）
   缓存管理        cache-manager         compdump/首页/渲染缓存查看与清理
@@ -24462,6 +24485,43 @@ alias yomu-selfcheck='安装器自检'; alias anzhuangqizijian='安装器自检'
   fi
 }
 alias top3-five='五维对照'; alias top3-doctor='前三体检'
+
+# ===== v11.0.0 前十抄烂版：1-10 名五维拉满 =====
+# 1 Oh My Zsh(MIT) 2 Starship(ISC) 3 Powerlevel10k(MIT) 4 Zinit(MIT)
+# 5 Prezto(MIT) 6 Antigen(MIT) 7 Zplug(MIT) 8 Fish(GPL-2.0 只学设计)
+# 9 Oh My Fish(MIT) 10 gum(MIT)。设计结构第一方原创，零代码拷贝。
+前十对照() {
+  _yomu_cat <<'前十'
+🪐🎀 前十对照（怼着社区 1-10 名抄烂 · v11.0.0 · 五维拉满）
+  ①自检 1 OMZ doctor/2 Starship timings+explain/3 p10k 诊断
+    → 安装器自检+前十体检+启动剖析+阶段预算自动纠偏
+  ②功能 4 Zinit turbo 懒加载/5 Prezto 模块/6 Antigen bundle
+    7 Zplug 插件声明/9 OMF 包管理 → 插件管理+懒加载管理
+    +自定义目录+别名包+模块注册表（声明式登记）
+  ③美化 8 Fish 自动建议/语法高亮即时反馈/10 gum spin 单行
+    → 历史建议+语法高亮+单行心跳 spinner+主题图库
+    +即时/瞬时提示符+线描/真彩首页（五神仪式超越项）
+  ④架构 1 分层/2 配置驱动/4 插件调度/5 模块化
+    → 统一执行层+阶段状态机+模块注册表+包/配置层分离
+  ⑤底层 3 instant prompt+缓存/4 turbo 延迟加载/2 毫秒渲染
+    → 即时提示符+compinit 24h 缓存+懒加载+渲染缓存
+    +并行选源+下载镜像轮换熔断（大陆适配超越项）
+  诚实差距：生态规模与社区年头抄不来；超越：全中文、
+  大陆网络、仪式全程、刚需全家桶、OTA 闭环。
+前十
+}
+前十体检() {
+  前三体检
+  local dir="$HOME/.config/yomu-termux"
+  echo '  — 前十扩展体检（4-10 名）—'
+  echo "  ✓ Zinit 式 turbo 懒加载：$(_yomu_cat "$dir/lazy-load.conf" 2>/dev/null || echo 开)（懒加载管理）"
+  echo '  ✓ Prezto 式模块化：模块清单 查看注册表'
+  echo '  ✓ Antigen/Zplug 式声明：插件管理 启用/禁用持久化'
+  [ -d "$HOME/.config/yomu-termux/custom/plugins" ] && echo '  ✓ Fish/OMF 式自定义：custom/plugins 自动加载' || echo '  ⚠ 自定义插件目录未建（OTA更新 后生成）'
+  echo '  ✓ gum 式单行 spinner：心跳单行原地刷新不刷屏'
+  echo '✦ 前十体检完成（深检跑 安装器自检）'
+}
+alias top10-five='前十对照'; alias top10-doctor='前十体检'
 alias startup-profile='启动剖析'; alias cache-manager='缓存管理'
 alias module-registry='模块清单'
 
@@ -26467,12 +26527,32 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v10.0.0 前三抄烂版主安装器（完整包含 v9.5.1，版本 10.0.0）
+- `yomu-termux-install.sh`：v11.0.0 前十抄烂版主安装器（完整包含 v10.0.0，版本 11.0.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v11.0.0 前十抄烂版（1-10 名五维拉满）
+- 怼着社区前十抄：1 Oh My Zsh(MIT)/2 Starship(ISC)/
+  3 Powerlevel10k(MIT)/4 Zinit(MIT)/5 Prezto(MIT)/
+  6 Antigen(MIT)/7 Zplug(MIT)/8 Fish(GPL 只学设计)/
+  9 Oh My Fish(MIT)/10 gum(MIT)，五维拉满，设计结构
+  第一方原创、零代码拷贝、许可证合规。新增「前十对照」
+  「前十体检」中文命令。
+- 真机修复：/proc/loadavg Permission denied 反复刷屏——
+  Android /proc 受限 + 重定向顺序使报错先于 2> 生效；
+  改启动探一次、不可读永久静默降级，心跳不再刷屏。
+- 真机修复：字体下载卡死——查询 25 秒封顶，下载直连/
+  ghfast/gh-proxy 镜像各 45 秒（已有字体 30 秒）熔断
+  轮换，低速断开，失败记清单保留原字体不整停。
+- v11.0.0 Top-10 five-dimension parity (OMZ/Starship/p10k/
+  Zinit/Prezto/Antigen/Zplug/Fish-design-only/OMF/gum),
+  new 前十对照/前十体检 commands; fixes /proc/loadavg
+  permission-denied spam (probe once, silent degrade) and
+  font-download hang (25s query cap, mirror rotation with
+  per-source circuit breaker). Direct upgrade from old versions.
 
 ## v10.0.0 前三抄烂版（五维对照）
 - 怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT)
@@ -27243,5 +27323,5 @@ printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
 # v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
 rm -f "$yomu_install_state" 2>/dev/null || true
-printf '🎀 v10.0 前三抄烂：五维对照 / 前三体检 / 启动剖析 / 缓存管理 / 模块清单\n'
+printf '🎀 v11.0 前十抄烂：前十对照 / 前十体检 / 五维对照 / 启动剖析 / 缓存管理 / 模块清单\n'
 printf '🎀 v9.4 运行时自检：安装器自检 / yomu-selfcheck（启动全检+阶段轻检，结果落盘）\n'

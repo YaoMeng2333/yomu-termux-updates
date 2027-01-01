@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v10.0.0 前三抄烂版 / Top-3 Five-Dimension Parity · Latest
+## v11.0.0 前十抄烂版 / Top-10 Five-Dimension Parity · Latest
+
+怼着社区 1-10 名抄烂：Oh My Zsh/Starship/Powerlevel10k/Zinit/Prezto/Antigen/Zplug/Fish（只学设计）/Oh My Fish/gum，五维拉满，新增中文命令前十对照/前十体检。真机修复 /proc/loadavg Permission denied 刷屏（探一次静默降级）与字体下载卡死（查询 25 秒封顶、镜像轮换熔断）。Top-10 parity; fixes loadavg spam and font hang. Design-level borrowing, first-party original, license compliant.
+
+## v10.0.0 前三抄烂版 / Top-3 Five-Dimension Parity
 
 怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT) 五维抄烂：自检（前三体检 doctor+timings+explain 合并、启动剖析）、功能（插件/主题/别名包/预设/模块/向导）、美化（主题图库、即时/瞬时提示符、模块化首页、五神仪式）、架构（执行层/状态机/模块注册表/层分离）、底层（即时提示符/compinit 缓存/懒加载/缓存管理/并行选源）。新增中文命令五维对照/前三体检/启动剖析/缓存管理/模块清单。设计借鉴第一方原创，许可证合规。Five-dimension parity with the community top three; design-level borrowing only, first-party original, license compliant.
 

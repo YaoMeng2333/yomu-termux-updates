@@ -1,10 +1,10 @@
 {
-  "version": "10.0.0",
+  "version": "11.0.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "f29f7dadc37e720cfc73f22c39e9e5ea995bba247f172de383c0bd9db598361a",
-  "size": 1896353,
-  "changelog_zh": "v10.0.0 前三抄烂版：怼着社区前三 Oh My Zsh(MIT)/Starship(ISC)/Powerlevel10k(MIT) 五维抄烂，设计与功能结构第一方原创、零代码拷贝、许可证合规。①自检：安装器自检 doctor 级 + 新增「前三体检」(doctor+timings+explain 合并逐项体检与建议) +「启动剖析」(timings 式分段耗时)。②功能：插件管理/自定义目录/主题图库/别名包/星舰预设/提示符模块/配置向导全在位，折腾圈 20 中心超越。③美化：五主题+四美化主题同步、即时/瞬时提示符、线描/真彩首页模块化、五神仪式。④架构：统一执行层+阶段状态机+模块注册表（新增「模块清单」可见化）+包层/配置层分离。⑤底层：即时提示符+compinit 24h 缓存+懒加载+渲染缓存（新增「缓存管理」可见可清）+启动测速/剖析+并行选源。新增「五维对照」逐项对照表，诚实标注生态规模差距与超越项（全中文/大陆适配/仪式/刚需/OTA 闭环）。40 列模拟五命令实跑。老版本直跳。",
-  "changelog_en": "v10.0.0 Top-3 Five-Dimension Parity: benchmarked against Oh My Zsh (MIT), Starship (ISC) and Powerlevel10k (MIT) across five dimensions, design-level borrowing only, first-party original, license compliant. Self-check: doctor-grade installer self-check plus new 前三体检 (doctor+timings+explain combined) and 启动剖析 (timings-style startup profile). Features: plugin manager/custom dir, theme gallery, alias packs, Starship presets, prompt modules, config wizard, plus 20 tinkering centers. Beautification: five prompt themes + four synced beauty themes, instant/transient prompt, modular line-art/truecolor homepage, five-god ritual. Architecture: unified execution layer, stage state machine, module registry (new 模块清单), package/config layer separation. Underlayer: instant prompt, compinit 24h cache, lazy load, render cache (new 缓存管理), startup bench/profile, parallel mirror probing. New 五维对照 comparison table with honest ecosystem-scale gap and surpassing points (full Chinese, mainland network adaptation, ritual, essentials, OTA loop). Simulated at 40 columns. Direct upgrade from old versions.",
+  "sha256": "038e8162e103781c02ee7ee285a5f22753eb36054876006c50eecb47ecda1d35",
+  "size": 1901106,
+  "changelog_zh": "v11.0.0 前十抄烂版：怼着社区1-10名 Oh My Zsh/Starship/Powerlevel10k/Zinit/Prezto/Antigen/Zplug/Fish(只学设计)/Oh My Fish/gum 五维拉满，新增「前十对照」「前十体检」。真机修复：/proc/loadavg Permission denied 刷屏（启动探一次、不可读静默降级）；字体下载卡死（查询25秒封顶、直连/ghfast/gh-proxy镜像各45秒熔断轮换、失败保留原字体）。设计借鉴第一方原创，许可证合规。老版本直跳。",
+  "changelog_en": "v11.0.0 Top-10 Five-Dimension Parity: benchmarked against OMZ/Starship/p10k/Zinit/Prezto/Antigen/Zplug/Fish(design only)/OMF/gum, new 前十对照/前十体检 commands. Fixes /proc/loadavg permission-denied spam (probe once, silent degrade) and font-download hang (25s query cap, mirror rotation with per-source circuit breaker, keep old font on failure). Design-level borrowing, first-party original, license compliant. Direct upgrade.",
   "min_version": "8.0.0",
   "published_at": "2027-01-01T11:05:00+08:00"
 }
