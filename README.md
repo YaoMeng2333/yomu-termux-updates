@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.1.1 剩余储存多路读取版 / Storage Multi-Path Read · Latest
+## v9.1.2 序言直达防卡死版 / Preface-To-Step-1 Anti-Freeze · Latest
+
+真机 v9.1.1 储存已修复但序言后仍卡住：默认关闭开场读键等待，动画纯定时播放（仅 YOMU_RITUAL_KEY_SKIP=1 才读键且硬截止），序言后 1 秒内必进第 1 步；全阶段看门狗每 8 秒可见心跳报当前阶段。No key-read wait by default; step 1 within 1s after preface; 8s watchdog heartbeat across every stage.
+
+## v9.1.1 剩余储存多路读取版 / Storage Multi-Path Read
 
 真机 df 超时只显示未知，根治五路读取任一成功显示真实数值、全失败才未知：stat -f → python os.statvfs → df 不同路径 → /proc/mounts 挂载点 stat → termux-info，每路 1 秒封顶、正值才缓存。备份后心跳熔断复核。Five-path free-space read; real value unless every path fails.
 

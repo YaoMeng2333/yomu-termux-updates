@@ -1,10 +1,10 @@
 {
-  "version": "9.1.1",
+  "version": "9.1.2",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "c5cf4115c6dd90028f1fd230a0efbd64cb82f07165f38f5cbca47fdaa1a59106",
-  "size": 1833399,
-  "changelog_zh": "v9.1.1 剩余储存多路读取版：用户指令「卡死了！而且把设备剩余储存修复啊」——真机 df 超时仪表盘只显示未知。根治五路读取任一成功显示真实数值、全失败才未知：stat -f（statvfs 不经 df）→ python os.statvfs → df 不同路径 → /proc/mounts 挂载点 stat → termux-info；每路 1 秒封顶，stat 优先故 df 挂起也无感；正值才缓存（旧版 0 值缓存 15 秒连报未知一并修）。首页储存卡、存储守卫、空间监控同走多路。备份后阶段复核：清理旧备份与选源开始均有可见心跳宣告，轮转删除心跳+120 秒熔断、选源每源 4 秒整体 60 秒、全挂离线继续配置不整停。功能美化仪式零回归，老版本直跳兼容。",
-  "changelog_en": "v9.1.1 Storage Multi-Path Read: on-device df timeouts showed unknown free space. Five-path read, real value unless every path fails: stat -f (statvfs, no df) -> python os.statvfs -> df on several paths -> /proc/mounts mountpoint stat -> termux-info; 1s cap per path, stat first so a hanging df is never reached; only positive values are cached (fixing the old 0-value 15s cache). Homepage storage card, storage guards and space monitor use the same multi-path read. Post-backup heartbeat/fuse re-verified: visible heartbeat announcements, rotation delete heartbeat + 120s fuse, per-mirror 4s / 60s total probe cap, offline-continue. Zero feature/ritual regression.",
+  "sha256": "091db6ac7c602294727677706d532989acb9bbabaa6f66d6de9ae652e4392f78",
+  "size": 1835816,
+  "changelog_zh": "v9.1.2 序言直达防卡死版：真机 v9.1.1 剩余储存已修复显示 15.3GB，但序言后仍卡住不动。深挖序言后第一步——开场动画 read -t 读键轮询在真机 tty 行为不可控，为首要阻塞嫌疑。根治：默认关闭开场读键等待，动画纯定时播放（sleep）；仅显式 YOMU_RITUAL_KEY_SKIP=1 才读键跳过且带硬截止+迭代次数封顶双保险。删除序言后最后等待，序言完成 1 秒内必进第 1 步备份并出心跳。全阶段看门狗：独立后台进程每 8 秒可见心跳报当前阶段名与已用时，覆盖序言/备份/选源/配置生成一切静默阶段，画面绝不静止超过 8 秒，主进程退出/中断自动回收不残留。备份前置 grep 加 3 秒超时。功能美化仪式零回归，老版本直跳兼容，失败清单保留。",
+  "changelog_en": "v9.1.2 Preface-To-Step-1 Anti-Freeze: on-device v9.1.1 fixed free-space display (15.3GB) yet still froze after the preface. Prime suspect: opening-animation read -t key polling on the real tty. Fix: no key-read wait by default, timed animation only (sleep); opt-in YOMU_RITUAL_KEY_SKIP=1 reads keys with hard deadline plus iteration cap. Removed the final post-preface wait so step 1 backup starts within 1s with heartbeat. All-stage watchdog: background heartbeat every 8s naming the current stage across preface/backup/mirror/config stages, auto-reaped on exit. Pre-backup grep capped at 3s. Zero feature/ritual regression.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T09:45:00+08:00"
+  "published_at": "2027-01-01T09:50:00+08:00"
 }

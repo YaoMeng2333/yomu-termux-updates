@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.1 剩余储存多路读取版（完整包含 v1-v9.1.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.2 序言直达防卡死版（完整包含 v1-v9.1.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.1.1"
+YOMU_VERSION="9.1.2"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -49,26 +49,29 @@ ritual_whispers=(
 )
 ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
 ritual_pause() {
-  # $1=秒。任意键跳过整段仪式（返回 1）。v9.0.1 防卡死：短超时轮询+硬截止，
-  # 单次 read 绝不长阻塞；开场总时长封顶 YOMU_RITUAL_MAX_SEC（默认 12 秒），
-  # 超限直接跳过剩余动画进入安装。无 tty 时睡满（模拟可测）但同样受总封顶约束。
+  # $1=秒。v9.1.2 序言直达防卡死：默认绝不读键——动画纯定时播放（sleep），
+  # 真机 tty 上 read -t 轮询曾疑似阻塞序言后进入第 1 步（v9.1.1 储存已修复
+  # 15.3GB 仍卡序言后）。仅当用户显式 YOMU_RITUAL_KEY_SKIP=1 才读键跳过，
+  # 且轮询带硬截止+最大迭代双保险，任何 tty 异常都不会无限等待。
+  # 开场总时长封顶 YOMU_RITUAL_MAX_SEC（默认 12 秒），超限跳过剩余动画。
   local _dur="$1" _max="${YOMU_RITUAL_MAX_SEC:-12}" _elapsed _remain
   case "$_max" in ''|*[!0-9]*) _max=12 ;; esac
   _elapsed=$(( $(date +%s) - ritual_start_epoch ))
   _remain=$(( _max - _elapsed ))
   if [ "$_remain" -le 0 ]; then ritual_skip=1; return 1; fi
-  # 本次暂停不得越过总封顶（整数秒粒度足够，0.x 秒帧保留）
   awk -v d="$_dur" -v r="$_remain" 'BEGIN{exit !(d>r)}' && _dur="$_remain"
-  if ritual_enabled && [ -r /dev/tty ]; then
-    local _k="" _deadline _now
-    _deadline="$(awk -v a="$(date +%s.%N 2>/dev/null || date +%s)" -v d="$_dur" 'BEGIN{printf "%.3f", a+d}')"
-    while :; do
+  if [ "${YOMU_RITUAL_KEY_SKIP:-0}" = "1" ] && ritual_enabled && [ -r /dev/tty ]; then
+    local _k="" _iters=0
+    # 硬截止：迭代次数封顶（每轮约 0.1 秒），date/awk 异常也绝不死循环
+    local _max_iters
+    _max_iters="$(awk -v d="$_dur" 'BEGIN{printf "%d", d*10+2}')"
+    case "$_max_iters" in ''|*[!0-9]*|0) _max_iters=12 ;; esac
+    while [ "$_iters" -lt "$_max_iters" ]; do
       if IFS= read -r -s -n 1 -t 0.1 _k < /dev/tty 2>/dev/null; then
         ritual_skip=1
         return 1
       fi
-      _now="$(date +%s.%N 2>/dev/null || date +%s)"
-      awk -v n="$_now" -v dl="$_deadline" 'BEGIN{exit !(n>=dl)}' && break
+      _iters=$(( _iters + 1 ))
     done
     return 0
   fi
@@ -384,7 +387,7 @@ ritual_opening() {
   ritual_skip=0
   printf '\033[2J\033[H'
   printf "${purple}        ·  ✦   ·    ⋆      ·   ✧\n     ✧    星 云 汇 聚    ·    ✦\n        ⋆   ·   ✦    ·   ⋆${reset}\n"
-  printf "${cyan}（任意键跳过开场仪式）${reset}\n"
+  printf "${cyan}（开场动画纯定时播放，不读键等待；Ctrl+C 可安全中断续跑）${reset}\n"
   ritual_pause 1 || { printf "${gold}已跳过开场仪式，直接进入安装。${reset}\n"; ritual_dashboard; return 0; }
   printf '\033[2J\033[H'
   printf "${blue}           .-~~~~-.\n        .~  🪐     ~.      星球升起\n       (    🎀 神楽坂妖夢   )\n        `~.______.~`  蝴蝶结徽记${reset}\n"
@@ -417,8 +420,8 @@ ritual_opening() {
   # 仪表盘 df 已带超时，任一读取挂起也只跳过显示、绝不卡住安装。
   ritual_pct=1; ritual_stage_name="仪式序言完成 · 准备安装"
   ritual_dashboard
-  printf "${cyan}✦ 心跳：安装即将开始（开场动画总封顶 ${YOMU_RITUAL_MAX_SEC:-12} 秒，任意键跳过，Ctrl+C 可安全中断续跑）${reset}\n"
-  ritual_pause 1 || true
+  printf "${cyan}✦ 心跳：序言完成，立即进入第 1 步备份（不读键、不等待，Ctrl+C 可安全中断续跑）${reset}\n"
+  # v9.1.2：序言后零等待——删掉旧版最后 ritual_pause 1，1 秒内必进第 1 步出心跳
 }
 ritual_finale() {
   ritual_pct=100
@@ -454,6 +457,7 @@ YOMU_LOCK_DIR="$config_dir/.install.lock"
 YOMU_LOCK_OWNED=0
 YOMU_BG_PID=""
 YOMU_CURRENT_LOG=""
+YOMU_WATCHDOG_PID=""
 YOMU_TMP_PATHS=()
 yomu_tmp_register() { [ -n "${1:-}" ] && YOMU_TMP_PATHS+=("$1"); }
 YOMU_CLEANED=0
@@ -466,6 +470,11 @@ yomu_cleanup() {
     kill -TERM "$YOMU_BG_PID" 2>/dev/null || true
     wait "$YOMU_BG_PID" 2>/dev/null || true
     YOMU_BG_PID=""
+  fi
+  if [ -n "$YOMU_WATCHDOG_PID" ]; then
+    kill -TERM "$YOMU_WATCHDOG_PID" 2>/dev/null || true
+    wait "$YOMU_WATCHDOG_PID" 2>/dev/null || true
+    YOMU_WATCHDOG_PID=""
   fi
   printf '\033[?25h%s\n' "$reset"
   [ -n "$YOMU_CURRENT_LOG" ] && rm -f "$YOMU_CURRENT_LOG"
@@ -503,6 +512,27 @@ trap 'yomu_on_signal 130' INT
 trap 'yomu_on_signal 143' TERM
 trap 'yomu_cleanup' EXIT
 
+# v9.1.2 全阶段看门狗：独立后台进程每 8 秒可见心跳，覆盖序言/备份/选源/
+# 配置生成等一切静默阶段——任何一步真卡住，画面也绝不静止超过 8 秒，
+# 且心跳报出当前阶段名便于定位。主进程退出/中断时 cleanup 负责回收；
+# 看门狗自身每轮检查主进程存活，主进程没了自动退出不残留。
+yomu_watchdog_start() {
+  [ -n "${YOMU_NO_WATCHDOG:-}" ] && return 0
+  local _main_pid="$$" _start="$ritual_start_epoch" _stage_file="$YOMU_STAGE_FILE"
+  (
+    trap - INT TERM EXIT
+    while kill -0 "$_main_pid" 2>/dev/null; do
+      sleep 8
+      kill -0 "$_main_pid" 2>/dev/null || break
+      _wd_stage="$(timeout 1 tail -n 1 "$_stage_file" 2>/dev/null | cut -d'|' -f2)"
+      printf '\n✦ 看门狗心跳：安装进行中 · 当前阶段「%s」· 已用时 %s 秒（每 8 秒刷新，不是卡死）\n' \
+        "${_wd_stage:-序幕}" "$(( $(date +%s) - _start ))"
+    done
+  ) &
+  YOMU_WATCHDOG_PID=$!
+}
+yomu_watchdog_start
+
 ritual_opening
 yomu_arch_banner
 : > "$YOMU_REGISTRY_FILE" 2>/dev/null || true
@@ -514,7 +544,7 @@ if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
   exit 1
 fi
 
-if [ -f "$HOME/.zshrc" ] && grep -q "神楽坂妖夢" "$HOME/.zshrc" 2>/dev/null; then
+if [ -f "$HOME/.zshrc" ] && timeout 3 grep -q "神楽坂妖夢" "$HOME/.zshrc" 2>/dev/null; then
   ok_msg "检测到现有 Yōmu 配置：将原地升级到刚需体检版 v8.2（完整包含 v1-v8.1），先完整备份，不用卸载、不用先恢复。"
 fi
 
@@ -25672,12 +25702,24 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.1.1 剩余储存多路读取版主安装器（完整包含 v9.1.0，版本 9.1.1）
+- `yomu-termux-install.sh`：v9.1.2 序言直达防卡死版主安装器（完整包含 v9.1.1，版本 9.1.2）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.1.2 序言直达防卡死版（不读键 · 全阶段看门狗）
+- 真机 v9.1.1 剩余储存已修复（15.3GB）但序言后仍卡住不动。深挖序言后
+  第一步：开场动画 read -t 读键轮询在真机 tty 行为不可控，是首要嫌疑。
+  根治：默认关闭开场读键等待，动画纯定时播放（sleep）；仅显式
+  YOMU_RITUAL_KEY_SKIP=1 才读键且带硬截止+迭代封顶。删序言后最后等待，
+  序言后 1 秒内必进第 1 步备份并出心跳。
+- 全阶段看门狗：独立后台进程每 8 秒可见心跳报当前阶段，覆盖序言/备份/
+  选源/配置生成一切静默阶段，画面绝不静止超过 8 秒；主进程退出自动回收。
+- No key-read wait by default (timed animation only, opt-in
+  YOMU_RITUAL_KEY_SKIP=1 with hard deadline); step 1 starts within 1s
+  after the preface; 8s watchdog heartbeat across every stage.
 
 ## v9.1.1 剩余储存多路读取版（df 超时不再未知）
 - 用户指令「卡死了！而且把设备剩余储存修复啊」：真机 df 超时仪表盘只显示
