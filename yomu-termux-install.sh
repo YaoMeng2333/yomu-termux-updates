@@ -262,6 +262,11 @@ yomu_heartbeat_run() {
 #      落盘 module-registry.txt，审计与补回按表索骥。
 #   ④ 层分离：包安装层（pkg/网络下载）与配置生成层（heredoc 写文件）分离，
 #      离线时包层整体降级跳过、配置层照常完成。
+# 前三架构对照借鉴（许可证合规，第一方原创实现）：
+#   Oh My Zsh（MIT）插件框架分层 → 模块注册表+插件/主题/别名包分层管理；
+#   Starship（ISC）模块段落+配置驱动 → 提示符模块开关/预设图库/TOML 配置；
+#   Powerlevel10k（MIT）即时提示符+缓存 → 即时/瞬时提示符+渲染缓存+启动测速。
+# GPL 项目只学功能设计零代码拷贝。
 # 本地瞬时文件操作（mkdir/cp/chmod 等毫秒级）不走执行层，避免心跳噪音；
 # 凡网络、包管理、解压大文件、容器、删除大目录，一律 yomu_run 收口。
 YOMU_STAGE_FILE="$config_dir/stage-state.txt"
@@ -25617,6 +25622,9 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 - 裸命令审计收口：字体 curl/unzip、aider pip/Alpine、go env、chsh、
   termux-reload-settings、酒馆/插件/字体临时 rm -rf、tar 清单、发行版下载
   curl 全部经执行层或硬超时；本地毫秒级文件操作不走执行层防心跳噪音。
+- 前三架构对照：Oh My Zsh(MIT) 插件框架分层→模块注册表；Starship(ISC)
+  模块段落+配置驱动→提示符模块/预设；Powerlevel10k(MIT) 即时提示符+缓存
+  →即时/瞬时提示符+渲染缓存。GPL 只学设计零拷贝。
 - Architecture refactor: unified execution layer, stage state machine,
   module registry, package/config layer separation; no bare long commands.
 
