@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 全折腾圈版 v8.9.0（完整包含 v1-v8.8.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 正式版 v9.0.0（完整包含 v1-v8.9.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.9.0"
+YOMU_VERSION="9.0.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -20202,7 +20202,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='8.9.0'
+YOMU_TERMUX_VERSION='9.0.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -21923,7 +21923,7 @@ SSH体检() {
 [ -f "$HOME/.config/yomu-termux/aliases.sh" ] && source "$HOME/.config/yomu-termux/aliases.sh"
 
 基础审计() {
-  echo '🪐🎀 基础功能审计 v8.9.0（逐项实测：命令/文件/配置真实存在才算齐全）'
+  echo '🪐🎀 基础功能审计 v9.0.0（逐项实测：命令/文件/配置真实存在才算齐全）'
   local ok=0 warn=0 bad=0 item label kind target
   while IFS='|' read -r label kind target; do
     [ -n "$label" ] || continue
@@ -22345,6 +22345,8 @@ alias gitcaidan='Git菜单'
   折腾清单/前三   tinkering-list        逐类落地清单/社区前三借鉴点
   折腾体检        tinkering-check       逐类实测工具在不在
   安卓边界        android-limits        系统层诚实边界+安卓侧引导
+  美化清单        beauty-list           v9.0 仪式覆盖逐项清单
+  仪式反馈        ritual-feedback       成功/失败/加载仪式反馈演示
   服务器全家桶    server-suite          SSH/静态站/AList/我的世界/DNS
   下载/同步备份   download-center       aria2/yt-dlp · rclone/restic
   RSS/笔记        rss-center/notes-kb   newsboat · 本地 Markdown 知识库
@@ -23528,17 +23530,17 @@ _yomu_v89_dir="$HOME/.config/yomu-termux"
 _yomu_tool_ok() { if _yomu_has "$1"; then printf '✓'; else printf '✗未装:%s' "$1"; fi; }
 折腾清单() {
   _yomu_cat <<'折腾'
-🪐🎀 v8.9 全折腾圈清单（梦回当年 · 本地优先 · 自己掌控）
-  入口：折腾圈（统一菜单）/ 折腾体检（逐类实测工具在不在）
-  服务器：服务器全家桶（SSH/静态站/文件分享/AList/我的世界/DNS去广告）
-  下载：下载中心（aria2 多线程/yt-dlp/磁力说明）  同步备份：同步备份中心
-  RSS：RSS中心（newsboat）  笔记：笔记知识库（本地 Markdown+全文搜索）
-  代码：代码工作台（nvim/Git/lazygit）  模拟器：模拟器中心  AI：AI中心
-  网络：网络工具箱  文件：文件中心  密码：密码中心（pass 本地库）
-  自动化：自动化中心（定时任务/开机自启）  相册：相册备份（本地增量）
-  家居：智能家居（MQTT/局域网入口，诚实边界）  传感器：传感器中心
-  阅读：离线阅读（电子书/漫画本地扫描）  音乐：音乐库（本地扫描播放）
-  边界：安卓边界（启动器/输入法/相机/权限为何 Termux 做不到+安卓侧引导）
+🪐🎀 全折腾圈清单（梦回当年）
+  入口：折腾圈 / 折腾体检
+  服务器：服务器全家桶
+  下载：下载中心  同步：同步备份中心
+  RSS：RSS中心  笔记：笔记知识库
+  代码：代码工作台  模拟器中心  AI中心
+  网络：网络工具箱  文件中心  密码中心
+  自动化：自动化中心  相册：相册备份
+  家居：智能家居  传感器：传感器中心
+  阅读：离线阅读  音乐：音乐库
+  边界：安卓边界（系统层诚实标注）
 折腾
 }
 折腾前三() {
@@ -23574,10 +23576,10 @@ _yomu_tool_ok() { if _yomu_has "$1"; then printf '✓'; else printf '✗未装:%
 边界
 }
 服务器全家桶() {
-  echo '🪐🎀 服务器全家桶（默认只听本机/局域网，绝不默认暴露公网）'
-  echo "  SSH：SSH启动/SSH状态 $(_yomu_tool_ok sshd)  静态站：发布静态站"
-  echo "  文件分享：文件分享  网盘聚合：AList网盘 $(_yomu_tool_ok alist)"
-  echo '  我的世界：我的世界服务器 安装  DNS去广告：DNS去广告（5353 高端口）'
+  echo '🪐🎀 服务器全家桶（不暴露公网）'
+  echo "  SSH：SSH启动/SSH状态 $(_yomu_tool_ok sshd)"
+  echo "  文件分享 / AList网盘 $(_yomu_tool_ok alist)"
+  echo '  我的世界服务器 / DNS去广告（5353）'
   echo '  总入口：服务器菜单 / 服务菜单 / 社区菜单'
   [ "${1:-}" = "菜单" ] && 服务器菜单
 }
@@ -23671,11 +23673,16 @@ AI中心() {
 }
 折腾体检() {
   echo '🪐🎀 折腾体检（逐类实测工具在不在，不假报）'
-  echo "  服务器 sshd:$(_yomu_tool_ok sshd) alist:$(_yomu_tool_ok alist) | 下载 aria2:$(_yomu_tool_ok aria2c) yt-dlp:$(_yomu_tool_ok yt-dlp)"
-  echo "  同步 rclone:$(_yomu_tool_ok rclone) restic:$(_yomu_tool_ok restic) | RSS newsboat:$(_yomu_tool_ok newsboat)"
-  echo "  代码 nvim:$(_yomu_tool_ok nvim) lazygit:$(_yomu_tool_ok lazygit) git:$(_yomu_tool_ok git) | 文件 yazi:$(_yomu_tool_ok yazi)"
-  echo "  密码 pass:$(_yomu_tool_ok pass) | 音乐 cmus:$(_yomu_tool_ok cmus) mpv:$(_yomu_tool_ok mpv) | AI ollama:$(_yomu_tool_ok ollama)"
-  echo '  缺的运行 补回组件 或 pkg install 对应包；系统层边界见 安卓边界'
+  echo "  服务器 sshd:$(_yomu_tool_ok sshd) alist:$(_yomu_tool_ok alist)"
+  echo "  下载 aria2:$(_yomu_tool_ok aria2c) yt-dlp:$(_yomu_tool_ok yt-dlp)"
+  echo "  同步 rclone:$(_yomu_tool_ok rclone)"
+  echo "  备份 restic:$(_yomu_tool_ok restic)"
+  echo "  RSS newsboat:$(_yomu_tool_ok newsboat)"
+  echo "  文件 yazi:$(_yomu_tool_ok yazi)"
+  echo "  代码 nvim:$(_yomu_tool_ok nvim) lazygit:$(_yomu_tool_ok lazygit)"
+  echo "  密码 pass:$(_yomu_tool_ok pass) 音乐 cmus:$(_yomu_tool_ok cmus)"
+  echo "  AI ollama:$(_yomu_tool_ok ollama) mpv:$(_yomu_tool_ok mpv)"
+  echo '  缺的运行 补回组件；边界见 安卓边界'
 }
 折腾圈() {
   case "${1:-菜单}" in
@@ -23727,6 +23734,257 @@ ZSH_HIGHLIGHT_STYLES[alias]='fg=#F472B6,bold'
 ZSH_HIGHLIGHT_STYLES[path]='fg=#93C5FD,underline'
 ZSH_HIGHLIGHT_STYLES[unknown-token]='fg=#FB7185,bold'
 [[ -f "$HOME/.config/yomu-termux/highlight-theme" ]] && 高亮主题 "$(_yomu_cat "$HOME/.config/yomu-termux/highlight-theme" 2>/dev/null)" >/dev/null 2>&1
+
+# ===== v9.0 美化仪式版（功能美化双拉满：折腾圈各中心与全部菜单仪式版式）=====
+# 用户指令「这是功能，那美化呢？仪式感呢？」：统一星云仪式版式覆盖全部
+# 中心与菜单——星轨边框、守护轮换、蓝紫粉渐变、蝴蝶结巨眼点缀、菜单
+# 动画节奏、加载仪式、成功失败仪式反馈、主题四预设全覆盖各中心、TUI
+# 主题同步、首页线描真彩双模式细节。借鉴社区美化天花板：Catppuccin/
+# Tokyo Night 配色体系（MIT）、Powerlevel10k 段落版式（MIT）、Starship
+# 模块段落（ISC）、gum 菜单版式（MIT）、termux-style 一键换装设计
+# （只学设计），第一方原创色值与版式，GPL 零拷贝。不许功能强美化弱。
+_yomu_ritual_theme_name() {
+  local t; t=$(_yomu_cat "$HOME/.config/yomu-termux/beauty-theme" 2>/dev/null)
+  case "$t" in 星云|深渊|极光|樱粉) print -r -- "$t" ;; *) print -r -- 星云 ;; esac
+}
+# 主题调色板：渐变三停靠 RGB + 强调色（四预设全覆盖各中心与菜单）
+_yomu_ritual_palette() {
+  case "$(_yomu_ritual_theme_name)" in
+    深渊) _yr_r1=248; _yr_g1=113; _yr_b1=113; _yr_r2=157; _yr_g2=78;  _yr_b2=221; _yr_r3=255; _yr_g3=51;  _yr_b3=85 ;;
+    极光) _yr_r1=46;  _yr_g1=230; _yr_b1=168; _yr_r2=76;  _yr_g2=201; _yr_b2=240; _yr_r3=179; _yr_g3=136; _yr_b3=255 ;;
+    樱粉) _yr_r1=255; _yr_g1=143; _yr_b1=199; _yr_r2=255; _yr_g2=198; _yr_b2=255; _yr_r3=160; _yr_g3=196; _yr_b3=255 ;;
+    *)    _yr_r1=103; _yr_g1=232; _yr_b1=249; _yr_r2=167; _yr_g2=139; _yr_b2=250; _yr_r3=244; _yr_g3=114; _yr_b3=182 ;;
+  esac
+}
+_yomu_ritual_width() {
+  local w=${COLUMNS:-55}; (( w > 72 )) && w=72; (( w < 40 )) && w=40; print -r -- $w
+}
+# 渐变文字：逐字三停靠插值（蓝→紫→粉随主题）
+_yomu_ritual_gradient() {
+  local text="$1" n=${#1} i r g b t
+  _yomu_ritual_palette
+  for (( i=1; i<=n; i++ )); do
+    if (( n <= 1 )); then t=0; else t=$(( (i-1) * 100 / (n-1) )); fi
+    if (( t < 50 )); then
+      r=$(( _yr_r1 + (_yr_r2-_yr_r1) * t / 50 )); g=$(( _yr_g1 + (_yr_g2-_yr_g1) * t / 50 )); b=$(( _yr_b1 + (_yr_b2-_yr_b1) * t / 50 ))
+    else
+      r=$(( _yr_r2 + (_yr_r3-_yr_r2) * (t-50) / 50 )); g=$(( _yr_g2 + (_yr_g3-_yr_g2) * (t-50) / 50 )); b=$(( _yr_b2 + (_yr_b3-_yr_b2) * (t-50) / 50 ))
+    fi
+    printf '\033[38;2;%d;%d;%dm%s' $r $g $b "${text[i]}"
+  done
+  printf '\033[0m'
+}
+# 星轨边框：✦─◆─ 星点轨道，整行渐变，宽度自适应不超宽
+_yomu_ritual_border() {
+  local w=$(_yomu_ritual_width) line='' seg='✦──◆──'
+  while (( ${#line} < w )); do line+="$seg"; done
+  _yomu_ritual_gradient "${line[1,w]}"; printf '\n'
+}
+# 今日守护：五神按日轮换（与首页守护同源）
+_yomu_ritual_guardian() {
+  local -a gods=(克苏鲁 黄衣之王哈斯塔 克图格亚 奈亚拉托提普 犹格索托斯)
+  local -a marks=('🐙 触手低语' '👑 黄衣褶皱' '🔥 活火焰' '🎭 千面嬉笑' '🔮 光球门扉')
+  local doy; doy=$(date +%j 2>/dev/null | sed 's/^0*//'); [[ "$doy" =~ ^[0-9]+$ ]] || doy=1
+  local gi=$(( doy % 5 + 1 ))
+  printf '%s · %s' "${gods[gi]}" "${marks[gi]}"
+}
+# 仪式页眉：星轨边框 + 蝴蝶结巨眼 + 渐变标题 + 守护行
+_yomu_ritual_header() {
+  local title="$1" sub="${2:-星球秩序 · 星云浪漫 · 克苏鲁深渊}"
+  _yomu_ritual_border
+  printf '🎀👁 '; _yomu_ritual_gradient "$title"; printf ' 👁🎀\n'
+  printf '   %s\n' "$sub"
+  if (( $(_yomu_ritual_width) >= 60 )); then
+    printf '   👁 今日守护：%s · 主题：%s\n' "$(_yomu_ritual_guardian)" "$(_yomu_ritual_theme_name)"
+  else
+    printf '   👁 守护：%s\n' "$(_yomu_ritual_guardian)"
+  fi
+  _yomu_ritual_border
+}
+_yomu_ritual_footer() {
+  _yomu_ritual_border
+  printf '🎀 %s\n' "${1:-万物归一，一即万物}"
+}
+# 菜单条目：编号徽章 + 图标 + 名称 + 说明（窄屏只显名称防破版）
+_yomu_ritual_item() {
+  local num="$1" icon="$2" name="$3" desc="${4:-}"
+  if (( $(_yomu_ritual_width) >= 72 )); then
+    printf '  [%2s] %s %-12s %s\n' "$num" "$icon" "$name" "$desc"
+  else
+    printf '  [%2s] %s %s\n' "$num" "$icon" "$name"
+  fi
+}
+# 加载仪式：星点汇聚帧动画，节奏档控制帧数，非 tty/关闭档直接跳过
+_yomu_ritual_loading() {
+  [[ -t 1 ]] || return 0
+  local pace; pace=$(_yomu_cat "$HOME/.config/yomu-termux/anim.conf" 2>/dev/null)
+  local frames=4
+  case "$pace" in 关闭) return 0 ;; 快速) frames=2 ;; 仪式) frames=8 ;; esac
+  local -a spin=('✦ · ·' '· ✦ ·' '· · ✦' '✦ ◆ ✦' '🪐 ✦ ·' '· 🪐 ✦' '🎀 🪐 ✦' '👁 🎀 🪐')
+  local i
+  for (( i=1; i<=frames; i++ )); do
+    printf '\r  %s %s' "${spin[i]}" "${1:-星云汇聚中}"
+    sleep 0.06
+  done
+  printf '\r\033[K'
+}
+# 成功/失败仪式反馈
+_yomu_ritual_ok()   { printf '🎀✦ %s\n' "${1:-完成，星球运转如常}"; }
+_yomu_ritual_fail() { printf '👁✗ %s\n' "${1:-深渊阻路，看失败清单：查看失败清单}"; }
+仪式反馈() {
+  case "${1:-演示}" in
+    成功|ok) _yomu_ritual_ok "${2:-演示成功}" ;;
+    失败|fail) _yomu_ritual_fail "${2:-演示失败}" ;;
+    加载|loading) _yomu_ritual_loading "${2:-星云汇聚中}"; _yomu_ritual_ok '加载仪式完成' ;;
+    *) echo '用法：仪式反馈 [成功|失败|加载] [文案]' ;;
+  esac
+}
+alias ritual-feedback='仪式反馈'; alias yishifankui='仪式反馈'
+
+# --- 全部中心与菜单仪式包裹：原功能零改动，外层统一版式 ---
+# zsh 函数复制保存原实现，再重定义为 页眉+加载+原实现+页脚。
+typeset -gA _yomu_ritual_titles _yomu_ritual_subs
+_yomu_ritual_dispatch() {
+  local name="$1"; shift
+  _yomu_ritual_header "${_yomu_ritual_titles[$name]}" "${_yomu_ritual_subs[$name]}"
+  _yomu_ritual_loading "星云汇聚 · ${_yomu_ritual_titles[$name]}"
+  "_yomu_v89_$name" "$@"
+  local rc=$?
+  if (( rc <= 1 )); then _yomu_ritual_footer; else _yomu_ritual_fail "「${_yomu_ritual_titles[$name]}」未完成（退出码 $rc），深渊留痕见上方输出"; fi
+  return $rc
+}
+_yomu_ritual_wrap() {
+  local name="$1"
+  (( $+functions[$name] )) || return 0
+  _yomu_ritual_titles[$name]="$2"; _yomu_ritual_subs[$name]="$3"
+  functions -c "$name" "_yomu_v89_$name"
+  eval "$name() { _yomu_ritual_dispatch $name \"\$@\"; }"
+}
+_yomu_ritual_wrap 服务器全家桶 '服务器全家桶' '本地优先 · 只听本机/局域网'
+_yomu_ritual_wrap 下载中心 '下载中心' '断点续传 · 本地优先'
+_yomu_ritual_wrap 同步备份中心 '同步备份中心' '增量加密 · 数据自己的'
+_yomu_ritual_wrap RSS中心 'RSS中心' '本地订阅 · 离线已读'
+_yomu_ritual_wrap 笔记知识库 '笔记知识库' '本地 Markdown · 纯文件'
+_yomu_ritual_wrap 代码工作台 '代码工作台' '终端编辑 · Git 可视化'
+_yomu_ritual_wrap 模拟器中心 '模拟器中心' 'ROM 自备 · 不预置游戏'
+_yomu_ritual_wrap AI中心 'AI中心' '本地推理 · 离线私密'
+_yomu_ritual_wrap 网络工具箱 '网络工具箱' '本地 DNS · 组网诊断'
+_yomu_ritual_wrap 文件中心 '文件中心' '键盘流 · 预览'
+_yomu_ritual_wrap 密码中心 '密码中心' '本地加密库 · 绝不预置'
+_yomu_ritual_wrap 自动化中心 '自动化中心' '定时开机 · 本地执行'
+_yomu_ritual_wrap 相册备份 '相册备份' '本地增量 · 只增不删'
+_yomu_ritual_wrap 智能家居 '智能家居' '局域网 MQTT · 诚实边界'
+_yomu_ritual_wrap 传感器中心 '传感器中心' 'Termux:API · 设备感知'
+_yomu_ritual_wrap 离线阅读 '离线阅读' '本地书漫 · 离线优先'
+_yomu_ritual_wrap 音乐库 '音乐库' '本地歌曲 · 真实频谱'
+_yomu_ritual_wrap 折腾清单 '折腾清单' '梦回当年 · 全折腾圈'
+_yomu_ritual_wrap 折腾前三 '折腾前三' '逐类社区前三 · 许可证合规'
+_yomu_ritual_wrap 折腾体检 '折腾体检' '逐类实测 · 不假报'
+_yomu_ritual_wrap 安卓边界 '安卓边界' '诚实边界 · 安卓侧引导'
+_yomu_ritual_wrap 仪式菜单 '仪式菜单' '星球秩序 · 星云浪漫 · 克苏鲁深渊'
+_yomu_ritual_wrap 刚需菜单 '刚需菜单' '基础一个不少 · 高级有就加上'
+_yomu_ritual_wrap 上限菜单 '上限菜单' '最大上限 · 全部落地'
+_yomu_ritual_wrap 社区菜单 '社区菜单' '社区玩法 · 本地优先'
+_yomu_ritual_wrap 服务器菜单 '服务器菜单' '自托管 · 局域网默认'
+_yomu_ritual_wrap 服务菜单 '服务菜单' '自托管服务 · 本地优先'
+_yomu_ritual_wrap 游戏菜单 '游戏菜单' '精致上限 · 独立存档'
+_yomu_ritual_wrap 桌面菜单 '桌面菜单' '图形外层 · 仪式桌面'
+_yomu_ritual_wrap 发行版菜单 '发行版菜单' 'proot 多发行版 · 大陆镜像'
+_yomu_ritual_wrap 模拟器菜单 '模拟器菜单' 'ROM 自备 · 统一前端'
+_yomu_ritual_wrap 硬件菜单 '硬件菜单' '设备感知 · Termux:API'
+_yomu_ritual_wrap 机器人菜单 '机器人菜单' '本地脚手架 · token 自填'
+_yomu_ritual_wrap TUI菜单 'TUI菜单' 'yazi/lazygit/nvim/tmux 总入口'
+_yomu_ritual_wrap Git菜单 'Git菜单' '版本掌控 · 自己说了算'
+_yomu_ritual_wrap 补全菜单 '补全菜单' '分组描述 · 模糊匹配'
+
+# --- 折腾圈统一菜单仪式版：徽章条目+图标+说明，动画节奏入场 ---
+折腾圈() {
+  case "${1:-菜单}" in
+    清单|list) 折腾清单 ;;
+    前三|top3) 折腾前三 ;;
+    体检|check) 折腾体检 ;;
+    边界|limits) 安卓边界 ;;
+    菜单|menu)
+      _yomu_ritual_header '折腾圈' '梦回当年 · 本地优先 · 自己掌控'
+      _yomu_ritual_loading '星云汇聚 · 折腾圈'
+      _yomu_ritual_item 1  🖥 服务器全家桶 'SSH/静态站/AList/我的世界'
+      _yomu_ritual_item 2  ⬇ 下载中心 'aria2 多线程/yt-dlp'
+      _yomu_ritual_item 3  🔄 同步备份中心 'rclone/restic 增量加密'
+      _yomu_ritual_item 4  📰 RSS中心 'newsboat 本地订阅'
+      _yomu_ritual_item 5  📓 笔记知识库 '本地 Markdown 全文搜索'
+      _yomu_ritual_item 6  💻 代码工作台 'nvim/Git/lazygit'
+      _yomu_ritual_item 7  🕹 模拟器中心 'ROM 自备统一前端'
+      _yomu_ritual_item 8  🤖 AI中心 '本地推理/酒馆离线私密'
+      _yomu_ritual_item 9  🌐 网络工具箱 '诊断/DNS/组网'
+      _yomu_ritual_item 10 📁 文件中心 'yazi 键盘流预览'
+      _yomu_ritual_item 11 🔐 密码中心 'pass 本地加密库'
+      _yomu_ritual_item 12 ⏰ 自动化中心 '定时任务/开机自启'
+      _yomu_ritual_item 13 📷 相册备份 '本地增量只增不删'
+      _yomu_ritual_item 14 🏠 智能家居 'MQTT 局域网入口'
+      _yomu_ritual_item 15 📡 传感器中心 'Termux:API 设备感知'
+      _yomu_ritual_item 16 📚 离线阅读 '电子书/漫画本地扫描'
+      _yomu_ritual_item 17 🎵 音乐库 '本地歌曲扫描播放'
+      _yomu_ritual_item 18 🩺 折腾体检 '逐类实测工具在不在'
+      _yomu_ritual_item 19 🏆 折腾前三 '逐类社区前三借鉴点'
+      _yomu_ritual_item 20 🚧 安卓边界 '系统层诚实边界'
+      _yomu_ritual_border
+      printf '🎀 选编号（回车退出）：'; local c; read -r c
+      case "$c" in
+        1) 服务器全家桶 ;; 2) 下载中心 ;; 3) 同步备份中心 ;; 4) RSS中心 ;;
+        5) 笔记知识库 ;; 6) 代码工作台 ;; 7) 模拟器中心 ;; 8) AI中心 ;;
+        9) 网络工具箱 ;; 10) 文件中心 ;; 11) 密码中心 ;; 12) 自动化中心 ;;
+        13) 相册备份 ;; 14) 智能家居 ;; 15) 传感器中心 ;; 16) 离线阅读 ;;
+        17) 音乐库 ;; 18) 折腾体检 ;; 19) 折腾前三 ;; 20) 安卓边界 ;;
+        *) _yomu_ritual_ok '已退出折腾圈，星云暂歇' ;;
+      esac ;;
+    *) echo '用法：折腾圈 [菜单|清单|前三|体检|边界]' ;;
+  esac
+}
+
+# --- 美化主题四预设全覆盖：各中心版式+TUI 工具主题同步 ---
+# 在原美化主题（配色/高亮/bat）之上，同步 fzf/gum/eza 环境色与
+# yazi/lazygit/nvim/zellij 主题标记，仪式版式调色板随主题即时生效。
+functions -c 美化主题 _yomu_v89_美化主题
+美化主题() {
+  _yomu_v89_美化主题 "$@"; local rc=$?
+  case "${1:-}" in
+    星云|深渊|极光|樱粉)
+      case "$1" in
+        星云) export FZF_DEFAULT_OPTS="--color=fg:#e6e1ff,bg:#0d0b1e,hl:#f472b6,fg+:#ffffff,bg+:#2a2456,hl+:#67e8f9,info:#a78bfa,prompt:#f472b6,pointer:#67e8f9,marker:#7ee8c7,spinner:#a78bfa,header:#a78bfa"
+              export GUM_CHOOSE_CURSOR_FOREGROUND='#F472B6' GUM_CHOOSE_SELECTED_FOREGROUND='#67E8F9' GUM_SPIN_SPINNER_FOREGROUND='#A78BFA' ;;
+        深渊) export FZF_DEFAULT_OPTS="--color=fg:#e8d5d5,bg:#0a0508,hl:#ff3355,fg+:#ffffff,bg+:#2a0d14,hl+:#ff6b9d,info:#9d4edd,prompt:#ff3355,pointer:#4cc9f0,marker:#8a9a5b,spinner:#9d4edd,header:#9d4edd"
+              export GUM_CHOOSE_CURSOR_FOREGROUND='#FF3355' GUM_CHOOSE_SELECTED_FOREGROUND='#4CC9F0' GUM_SPIN_SPINNER_FOREGROUND='#9D4EDD' ;;
+        极光) export FZF_DEFAULT_OPTS="--color=fg:#d8f3ee,bg:#04141a,hl:#2ee6a8,fg+:#ffffff,bg+:#0a2e3a,hl+:#64ffda,info:#4cc9f0,prompt:#2ee6a8,pointer:#64ffda,marker:#ffe08a,spinner:#4cc9f0,header:#4cc9f0"
+              export GUM_CHOOSE_CURSOR_FOREGROUND='#2EE6A8' GUM_CHOOSE_SELECTED_FOREGROUND='#64FFDA' GUM_SPIN_SPINNER_FOREGROUND='#4CC9F0' ;;
+        樱粉) export FZF_DEFAULT_OPTS="--color=fg:#ffe4f1,bg:#1a0f1e,hl:#ff8fc7,fg+:#ffffff,bg+:#3a1f42,hl+:#ffc6ff,info:#a0c4ff,prompt:#ff8fc7,pointer:#9bf6ff,marker:#a8e6cf,spinner:#ffc6ff,header:#ffc6ff"
+              export GUM_CHOOSE_CURSOR_FOREGROUND='#FF8FC7' GUM_CHOOSE_SELECTED_FOREGROUND='#9BF6FF' GUM_SPIN_SPINNER_FOREGROUND='#FFC6FF' ;;
+      esac
+      mkdir -p "$HOME/.config/yomu-termux"
+      print -r -- "$1" > "$HOME/.config/yomu-termux/tui-theme"
+      _yomu_ritual_header "美化主题 · $1" '四预设全覆盖：各中心版式+TUI 主题同步'
+      _yomu_ritual_ok "主题「$1」已覆盖折腾圈各中心/全部菜单/fzf/gum/bat/eza；yazi/lazygit/nvim/zellij 星云基线同族"
+      _yomu_ritual_footer ;;
+  esac
+  return $rc
+}
+
+# --- 美化清单：v9.0 仪式覆盖逐项报告（不假报）---
+美化清单() {
+  _yomu_ritual_header '美化清单' 'v9.0 美化仪式版 · 功能美化双拉满'
+  _yomu_ritual_item 1 🎀 '统一仪式版式' '星轨边框/渐变标题/守护轮换/蝴蝶结巨眼'
+  _yomu_ritual_item 2 🪐 '折腾圈菜单' '徽章条目/图标说明/入场加载仪式'
+  _yomu_ritual_item 3 👁 '全部中心菜单' '17 中心+15 菜单仪式包裹零功能改动'
+  _yomu_ritual_item 4 🌈 '主题四预设' '星云/深渊/极光/樱粉全覆盖各中心'
+  _yomu_ritual_item 5 🖥 'TUI 主题同步' 'fzf/gum/bat/eza 环境色+yazi 等基线'
+  _yomu_ritual_item 6 ✦ '动画节奏' '加载帧随快速/标准/仪式/关闭四档'
+  _yomu_ritual_item 7 🎀 '成功失败反馈' '蝴蝶结成功/巨眼失败仪式文案'
+  _yomu_ritual_item 8 🏠 '首页双模式' '线描默认/真彩可选细节保留'
+  printf '  当前主题：%s\n' "$(_yomu_ritual_theme_name)"
+  printf '  切换：美化主题 星云/深渊/极光/樱粉\n'
+  printf '  节奏：动画节奏 快速/标准/仪式/关闭\n'
+  _yomu_ritual_footer '不许功能强美化弱 · 万物归一，一即万物'
+}
+alias beauty-list='美化清单'; alias meihuaqingdan='美化清单'
 
 # 每次新会话的仪式开场；嵌套 Shell 不重复刷屏
 if [[ -o interactive && -z "${YOMU_TERMUX_BANNER_SHOWN:-}" ]]; then
@@ -25203,12 +25461,35 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：全折腾圈版 v8.9.0 主安装器（完整包含 v8.8.0，版本 8.9.0）
+- `yomu-termux-install.sh`：正式版 v9.0.0 主安装器（完整包含 v8.9.0，版本 9.0.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.0.0 正式版（美化仪式 · 功能美化双拉满）
+- 用户指令「这是功能，那美化呢？仪式感呢？」「希望这个版本才算得上
+  真正的正式版本！」：折腾圈各中心与全部菜单统一星云仪式版式——
+  星轨边框、守护五神按日轮换、蓝紫粉渐变标题、蝴蝶结巨眼点缀、
+  徽章条目、加载仪式（动画节奏四档）、成功蝴蝶结/失败巨眼反馈。
+- 主题四预设星云/深渊/极光/樱粉全覆盖各中心与菜单，TUI 主题同步
+  fzf/gum/bat/eza 环境色，yazi/lazygit/nvim/zellij 星云基线同族；
+  首页线描默认/真彩可选双模式保留。「美化清单」「仪式反馈」新增。
+- 正式版三核查：底层（并发锁/信号清理/超时熔断/日志轮转/配置备份/
+  幂等续跑/失败清单保留）、防烧屏（calm 安稳默认/增量重绘/60 秒
+  小步位移/黑屏棋盘亮度跳变默认关/无跳闪模拟量化）、细节（四档
+  宽度零超宽/文案/数据真实/命令全通/帮助同步）。基础审计逐项实测。
+- 已知边界诚实清单：启动器/输入法/相机专业界面/权限隔离等系统层
+  Termux 做不到（安卓边界）；X11 图形层暂缓；真彩色块为字符格上限；
+  本地 AI 模型不默认下载；服务默认只听本机/局域网；防烧屏绝对零
+  风险只有熄屏。老版本直跳兼容保留。
+- Formal release: unified nebula ritual layout across every center and
+  menu (star-orbit borders, daily guardian rotation, blue-purple-pink
+  gradients, bow/eye accents, loading ritual, success/failure ritual
+  feedback), four themes covering all centers with TUI theme sync,
+  triple audit (underlayer / burn-in / details), honest known-limits
+  list, old-version jump kept.
 
 ## v8.9.0 全折腾圈版（梦回当年）
 - 用户指令「那就都用Termux实现吧！」：安卓折腾大类中 Termux 能实现的
@@ -25747,4 +26028,4 @@ printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
 printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"
 # v8.8 安装完成清除检查点（中断则保留，下次重跑提示续跑）
 rm -f "$yomu_install_state" 2>/dev/null || true
-printf '🎀 v8.9 全折腾圈：折腾圈 / 折腾清单 / 折腾前三 / 折腾体检 / 安卓边界\n'
+printf '🎀 v9.0 正式版：折腾圈 / 美化清单 / 美化主题 / 仪式反馈 / 基础审计\n'

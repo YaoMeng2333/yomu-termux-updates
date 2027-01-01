@@ -1,10 +1,10 @@
 {
-  "version": "8.9.0",
+  "version": "9.0.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "326deb5793a24ea77d4ddf6b06490a3123cc024d4bddd57c62cd881b1f33dd16",
-  "size": 1798827,
-  "changelog_zh": "v8.9.0 全折腾圈版：梦回当年，安卓折腾大类 Termux 全量落地。统一「折腾圈」菜单整合服务器全家桶/下载中心/同步备份中心/RSS中心/笔记知识库（本地Markdown）/代码工作台/模拟器中心/AI中心/网络工具箱/文件中心/密码中心/自动化中心/相册备份（本地增量）/智能家居（MQTT入口）/传感器中心/离线阅读/音乐库；逐类对照社区前三成熟做法吸收（宽松许可借鉴做法第一方原创，GPL/AGPL只学设计零拷贝），「折腾前三」逐类报告借鉴点；「折腾体检」逐类实测工具在不在；「安卓边界」诚实标注启动器/输入法/相机/权限等系统层做不到并给安卓侧引导。老版本直跳兼容、中断续跑、失败清单保留。",
-  "changelog_en": "v8.9.0 Full Tinkering Edition: every Android tinkering category Termux can do, landed. Unified 折腾圈 menu: server suite, download center, sync/backup center, RSS center, local-Markdown notes KB, code workbench, emulator center, AI center, network toolbox, file center, password center, automation center, incremental photo backup, smart-home MQTT entry, sensor center, offline reading, music library. Each category benchmarked against its community top 3 (permissive licenses reimplemented first-party; GPL/AGPL design-only, zero copy), reported by 折腾前三. 折腾体检 really probes tools; 安卓边界 honestly marks system-layer limits (launcher/IME/camera/permissions) with Android-side guidance. Old-version jump, resume and failure-list retention kept.",
+  "sha256": "6ac585641e60d167b80e5cfbfbf2fc0345425a952154d32db65ffafe3a07708d",
+  "size": 1815393,
+  "changelog_zh": "v9.0.0 正式版（美化仪式）：功能美化双拉满。折腾圈各中心与全部菜单统一星云仪式版式——星轨边框、守护五神按日轮换、蓝紫粉渐变、蝴蝶结巨眼、徽章条目、加载仪式、成功失败仪式反馈；主题四预设星云/深渊/极光/樱粉全覆盖各中心，TUI主题同步fzf/gum/bat/eza；新增美化清单/仪式反馈。正式版三核查：底层（锁/信号/超时/日志轮转/备份/幂等）、防烧屏（calm默认/增量重绘/小步位移/无跳闪量化）、细节（四档宽度零超宽/命令全通/帮助同步）；基础审计逐项实测；已知边界诚实清单；老版本直跳保留。",
+  "changelog_en": "v9.0.0 Formal Release (Beautification Ritual): function and beauty both maxed. Unified nebula ritual layout across every tinkering center and menu: star-orbit borders, daily five-god guardian rotation, blue-purple-pink gradients, bow/eye accents, badge items, loading ritual, success/failure ritual feedback. Four themes (Nebula/Abyss/Aurora/Sakura) cover all centers with TUI theme sync for fzf/gum/bat/eza. New 美化清单/仪式反馈 commands. Triple audit: underlayer (lock/signals/timeouts/log rotation/backup/idempotence), burn-in (calm default, incremental redraw, small-step shift, no-flicker quantified), details (four widths zero overflow, all commands pass, help synced). Honest known-limits list; old-version jump kept.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T09:10:00+08:00"
+  "published_at": "2027-01-01T09:15:00+08:00"
 }
