@@ -1,10 +1,10 @@
 {
-  "version": "9.0.0",
+  "version": "9.0.1",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "6ac585641e60d167b80e5cfbfbf2fc0345425a952154d32db65ffafe3a07708d",
-  "size": 1815393,
-  "changelog_zh": "v9.0.0 正式版（美化仪式）：功能美化双拉满。折腾圈各中心与全部菜单统一星云仪式版式——星轨边框、守护五神按日轮换、蓝紫粉渐变、蝴蝶结巨眼、徽章条目、加载仪式、成功失败仪式反馈；主题四预设星云/深渊/极光/樱粉全覆盖各中心，TUI主题同步fzf/gum/bat/eza；新增美化清单/仪式反馈。正式版三核查：底层（锁/信号/超时/日志轮转/备份/幂等）、防烧屏（calm默认/增量重绘/小步位移/无跳闪量化）、细节（四档宽度零超宽/命令全通/帮助同步）；基础审计逐项实测；已知边界诚实清单；老版本直跳保留。",
-  "changelog_en": "v9.0.0 Formal Release (Beautification Ritual): function and beauty both maxed. Unified nebula ritual layout across every tinkering center and menu: star-orbit borders, daily five-god guardian rotation, blue-purple-pink gradients, bow/eye accents, badge items, loading ritual, success/failure ritual feedback. Four themes (Nebula/Abyss/Aurora/Sakura) cover all centers with TUI theme sync for fzf/gum/bat/eza. New 美化清单/仪式反馈 commands. Triple audit: underlayer (lock/signals/timeouts/log rotation/backup/idempotence), burn-in (calm default, incremental redraw, small-step shift, no-flicker quantified), details (four widths zero overflow, all commands pass, help synced). Honest known-limits list; old-version jump kept.",
+  "sha256": "4692f244148c4dcd9c1c176ffeb075649689b2c47c0338cd5fd60b798bc27e27",
+  "size": 1819139,
+  "changelog_zh": "v9.0.1 防卡死版：根治真机 v9.0.0 卡在仪式序言后——仪表盘裸 df 无超时、储存层挂起即无限等待。df 强制 2 秒超时+文件缓存、读不到显示未知不假报；开场动画短超时轮询+总时长封顶 12 秒、任意键跳过；序言后立即显示进度百分比与剩余储存和心跳；安装全程每阶段心跳、命令默认 1800 秒熔断自动跳过继续；Ctrl+C 安全中断幂等续跑。发布前全量检查：阶段心跳超时/仪式动画/首页/菜单/待机/OTA/老版本直跳/慢网络挂起命令损坏配置模拟组合逐项验证。",
+  "changelog_en": "v9.0.1 Anti-Hang Release: fixes the on-device v9.0.0 freeze right after the ritual preface, caused by a bare df with no timeout in the dashboard hanging on the storage layer. df now has a hard 2s timeout plus file cache and shows unknown instead of fake values; opening animation uses short-timeout polling with a 12s total cap and any-key skip; progress percent, free storage and heartbeat show immediately after the preface; every stage heartbeats and commands fuse at 1800s by default, auto-skipping instead of hanging forever; Ctrl+C resumes idempotently. Full pre-release checks covered stage heartbeat/timeout, animation, homepage, menus, standby, OTA, old-version jump, and slow-network/hanging-command/corrupt-config simulations.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T09:15:00+08:00"
+  "published_at": "2027-01-01T09:25:00+08:00"
 }

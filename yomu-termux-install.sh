@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 正式版 v9.0.0（完整包含 v1-v8.9.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.0.1 防卡死版（完整包含 v1-v9.0.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.0.0"
+YOMU_VERSION="9.0.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -49,16 +49,30 @@ ritual_whispers=(
 )
 ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
 ritual_pause() {
-  # $1=秒。任意键跳过整段仪式（返回 1）；无 tty 时直接睡满（模拟可测）。
+  # $1=秒。任意键跳过整段仪式（返回 1）。v9.0.1 防卡死：短超时轮询+硬截止，
+  # 单次 read 绝不长阻塞；开场总时长封顶 YOMU_RITUAL_MAX_SEC（默认 12 秒），
+  # 超限直接跳过剩余动画进入安装。无 tty 时睡满（模拟可测）但同样受总封顶约束。
+  local _dur="$1" _max="${YOMU_RITUAL_MAX_SEC:-12}" _elapsed _remain
+  case "$_max" in ''|*[!0-9]*) _max=12 ;; esac
+  _elapsed=$(( $(date +%s) - ritual_start_epoch ))
+  _remain=$(( _max - _elapsed ))
+  if [ "$_remain" -le 0 ]; then ritual_skip=1; return 1; fi
+  # 本次暂停不得越过总封顶（整数秒粒度足够，0.x 秒帧保留）
+  awk -v d="$_dur" -v r="$_remain" 'BEGIN{exit !(d>r)}' && _dur="$_remain"
   if ritual_enabled && [ -r /dev/tty ]; then
-    local _k=""
-    if IFS= read -r -s -n 1 -t "$1" _k < /dev/tty 2>/dev/null; then
-      ritual_skip=1
-      return 1
-    fi
+    local _k="" _deadline _now
+    _deadline="$(awk -v a="$(date +%s.%N 2>/dev/null || date +%s)" -v d="$_dur" 'BEGIN{printf "%.3f", a+d}')"
+    while :; do
+      if IFS= read -r -s -n 1 -t 0.1 _k < /dev/tty 2>/dev/null; then
+        ritual_skip=1
+        return 1
+      fi
+      _now="$(date +%s.%N 2>/dev/null || date +%s)"
+      awk -v n="$_now" -v dl="$_deadline" 'BEGIN{exit !(n>=dl)}' && break
+    done
     return 0
   fi
-  sleep "$1"
+  sleep "$_dur"
 }
 ritual_skip=0
 ritual_god_art() {
@@ -80,9 +94,25 @@ ritual_eye_art() {
   esac
 }
 ritual_free_space() {
-  local kb
-  kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
-  case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+  # v9.0.1 根治序言卡死：df 在真机储存层可能挂起，裸 df 无超时曾让仪表盘
+  # （序言后第一步）无限等待。强制 timeout 2 秒 + 文件缓存 15 秒（本函数在
+  # 命令替换子 shell 中运行，变量缓存会丢失，故用文件；心跳帧不反复 df），
+  # 读不到返回上次已知值或 0，仪表盘显示「未知」不假报 0.0GB，绝不阻塞安装。
+  local kb now cache_file cached_kb cached_epoch
+  cache_file="${config_dir:-$HOME/.config/yomu-termux}/.free-kb-cache"
+  now="$(date +%s)"
+  if [ -f "$cache_file" ]; then
+    read -r cached_epoch cached_kb < "$cache_file" 2>/dev/null || true
+    case "${cached_epoch:-}" in ''|*[!0-9]*) cached_epoch=0 ;; esac
+    case "${cached_kb:-}" in ''|*[!0-9]*) cached_kb=0 ;; esac
+    if [ $((now - cached_epoch)) -lt 15 ]; then printf '%s' "$cached_kb"; return 0; fi
+  else
+    cached_kb=0
+  fi
+  kb="$(timeout 2 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  case "$kb" in ''|*[!0-9]*) kb="${cached_kb:-0}" ;; esac
+  mkdir -p "$(dirname "$cache_file")" 2>/dev/null || true
+  printf '%s %s\n' "$now" "$kb" > "$cache_file" 2>/dev/null || true
   printf '%s' "$kb"
 }
 ritual_dashboard() {
@@ -104,10 +134,16 @@ ritual_dashboard() {
   [ "$gb_tenths" -lt 80 ] && space_color="$gold"
   [ "$gb_tenths" -lt 30 ] && space_color="$red"
   printf "${purple}🪐 星轨进度 [%s] %s%% · 阶段：%s${reset}\n" "$bar" "$pct" "$ritual_stage_name"
-  printf "${space_color}💾 设备剩余储存：%s.%s GB${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
-    $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta" \
-    "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
-  if [ "$gb_tenths" -lt 30 ]; then
+  if [ "$kb" -gt 0 ]; then
+    printf "${space_color}💾 设备剩余储存：%s.%s GB${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
+      $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta" \
+      "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
+  else
+    printf "${space_color}💾 设备剩余储存：未知（读取超时，已跳过不阻塞）${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
+      $((elapsed / 60)) $((elapsed % 60)) "$eta" \
+      "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
+  fi
+  if [ "$kb" -gt 0 ] && [ "$gb_tenths" -lt 30 ]; then
     warn_msg "剩余储存不足 3GB：重型层将按存储守卫跳过并记入清单，主体继续安装。"
   fi
 }
@@ -140,7 +176,7 @@ run_with_ritual() {
   # 熔断（杀进程树、返回 124），绝不无限挂起。动画只占一行并在结束时清除，
   # 完整日志随后原样输出，失败警告绝不被特效遮挡。非 tty 时每 10 秒打一行心跳。
   local log_file="$1" label="$2"; shift 2
-  local timeout_sec="${YOMU_TIMEOUT_SEC:-0}"
+  local timeout_sec="${YOMU_TIMEOUT_SEC:-1800}"  # v9.0.1：默认熔断 1800 秒，任一步卡住自动跳过继续，不无限挂起
   case "$timeout_sec" in ''|*[!0-9]*) timeout_sec=0 ;; esac
   "$@" > "$log_file" 2>&1 &
   local pid=$! frame=0 rc=0 kb gb start_epoch elapsed last_beat=-1 timed_out=0
@@ -256,8 +292,12 @@ ritual_opening() {
   printf "${pink}🎀 神楽坂妖夢 · Yōmu Termux 线描模块版 v%s${reset}\n" "$YOMU_VERSION"
   printf "星球是秩序，星云是浪漫，克苏鲁是深渊。\n"
   printf "仪式序言：全程守护、进度可见、储存可见、失败隔离不整停。\n"
-  ritual_pause 1 || true
+  # v9.0.1：序言后立即显示阶段进度与剩余储存（心跳先行），再短暂停留；
+  # 仪表盘 df 已带超时，任一读取挂起也只跳过显示、绝不卡住安装。
+  ritual_pct=1; ritual_stage_name="仪式序言完成 · 准备安装"
   ritual_dashboard
+  printf "${cyan}✦ 心跳：安装即将开始（开场动画总封顶 ${YOMU_RITUAL_MAX_SEC:-12} 秒，任意键跳过，Ctrl+C 可安全中断续跑）${reset}\n"
+  ritual_pause 1 || true
 }
 ritual_finale() {
   ritual_pct=100
@@ -839,7 +879,7 @@ install_optional_group() {
   install_group_latest "$group_name" "$@"
 }
 refresh_avail_gb() {
-  avail_kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
   case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
   avail_gb=$(( avail_kb / 1024 / 1024 ))
 }
@@ -874,7 +914,7 @@ ok_msg "核心仪式组件处理完成（失败包已隔离记录，配置继续
 
 # 上限层可选包：只用已核实存在于 Termux 官方源（termux-main）的包名，分组失败隔离。
 # 存储空间检查：重型层按可用空间决定是否默认执行，空间不足只跳过重型层并给出模块入口。
-avail_kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
 case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
 avail_gb=$(( avail_kb / 1024 / 1024 ))
 printf "${cyan}存储检查：可用约 %s GB（v8 全装预计新增占用约 8–16 GB，含开发/AI/数据库/X11桌面全家桶/TUR/多发行版；重型组按空间分档）${reset}\n" "$avail_gb"
@@ -1299,7 +1339,7 @@ setup_sillytavern
 
 # ===== v7 AI 编程代理全面最新：aider 每次升级到最新；已装 npm 全局代理升 @latest =====
 # Claude Code/Codex/Gemini CLI/opencode 需账号或境外网络，只给一键模块与说明，绝不预置密钥。
-if [ "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')" -ge 2097152 ] 2>/dev/null; then
+if [ "$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')" -ge 2097152 ] 2>/dev/null; then
 
 # v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
 # 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
@@ -24988,7 +25028,7 @@ cat > "$config_dir/安装酒馆.sh" <<'EOF_TAVERN'
 set -u
 tavern_dir="$HOME/SillyTavern"
 echo '🪐🎀 安装 AI 酒馆 SillyTavern（官方 release 分支）……'
-avail_kb="$(df -k "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
 case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
 if [ "$avail_kb" -lt 1048576 ]; then
   echo '✗ 可用空间不足 1GB，清出空间后重试。'
@@ -25461,12 +25501,22 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：正式版 v9.0.0 主安装器（完整包含 v8.9.0，版本 9.0.0）
+- `yomu-termux-install.sh`：v9.0.1 防卡死版主安装器（完整包含 v9.0.0，版本 9.0.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.0.1 防卡死版（序言卡死根治 · 全量检查）
+- 真机 v9.0.0 卡在仪式序言后：仪表盘裸 df 无超时，储存层挂起即无限等待。
+  根治：df 强制 2 秒超时+10 秒缓存、读不到显示未知不假报；开场动画短超时
+  轮询+总时长封顶 12 秒、序言后立即显示进度百分比与剩余储存；安装全程每
+  阶段心跳、命令默认 1800 秒熔断自动跳过继续；Ctrl+C 安全中断幂等续跑。
+- 发布前全量检查：阶段心跳超时、仪式动画、首页渲染、菜单、待机、OTA、
+  老版本直跳、慢网络/挂起命令/损坏配置模拟组合，逐项报告不带病发布。
+- Anti-hang release: df hard timeout + cache, opening animation capped,
+  immediate progress after preface, per-stage heartbeat and default fuse.
 
 ## v9.0.0 正式版（美化仪式 · 功能美化双拉满）
 - 用户指令「这是功能，那美化呢？仪式感呢？」「希望这个版本才算得上

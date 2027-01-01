@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.0.0 正式版 / Formal Release · Latest
+## v9.0.1 防卡死版 / Anti-Hang Release · Latest
+
+根治真机 v9.0.0 卡在仪式序言后：仪表盘裸 df 无超时。df 硬超时+缓存、开场动画封顶、序言后立即进度心跳、全程阶段心跳与默认熔断、Ctrl+C 续跑；发布前全量检查逐项验证。Fixes the post-preface freeze: df hard timeout + cache, capped opening, immediate progress heartbeat, per-stage heartbeat and default fuse, Ctrl+C resume; full pre-release checks.
+
+## v9.0.0 正式版 / Formal Release
 
 功能美化双拉满：折腾圈各中心与全部菜单统一星云仪式版式（星轨边框/守护轮换/蓝紫粉渐变/蝴蝶结巨眼/加载仪式/成功失败反馈），主题四预设全覆盖+TUI 主题同步，底层/防烧屏/细节三核查，已知边界诚实清单，老版本直跳。Function and beauty both maxed: unified nebula ritual layout across every center and menu, four themes with TUI sync, triple audit (underlayer/burn-in/details), honest limits, old-version jump.
 
