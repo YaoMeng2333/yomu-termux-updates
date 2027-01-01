@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.3.0 深渊真彩版 / Abyss Truecolor Edition · Latest
+## v8.3.1 细节拉满版 / Detail-Maxed Edition · Latest
+
+字符终端细节上限（不走 X11）：主视觉精修重绘（星云层次、星球光晕星环云带、蝴蝶结蕾丝、巨眼虹膜纤维血丝双高光、触手吸盘、十字星芒），chafa 参数调优（block+border+half、din99d、ordered 抖动）；开场八帧动画约 1.2 秒可跳过可关，铭文逐字、星轨双线边框流动一轮后静止；字标逐段六色流光、系统卡图标对齐、键帽式快捷、提醒徽章化、五神守护小图精修+低语文案；提示符星球/巨眼状态符。数据真实、不破版、不闪不跳、缓存启动快零回归。Detail-maxed within the character terminal (no X11): refined hero art, tuned chafa rendering, eight-frame opening, typewriter inscription, double orbit borders, six-color flowing wordmark, icon-aligned system card, keycap shortcuts, badge alerts, refined guardian thumbnails with whispers; zero regression.
+
+## v8.3.0 深渊真彩版 / Abyss Truecolor Edition
 
 首页仪式做满（字符终端物理上限）：原创程序化真彩主视觉（蓝紫粉星云、星球光晕星环、蝴蝶结、巨眼、触手）base64 内嵌，chafa 半块真彩渲染+缓存，宽度自适应不破版；开场星云汇聚、巨眼睁开四帧动画约 0.9 秒可跳过可关；字标流光、五神守护真彩小图按日轮换；chafa 不可用自动回退线框画，系统卡真实数据与既有修复零回归。Home ritual maxed: original procedural truecolor hero art embedded base64, chafa half-block rendering with cache, four-frame eye-opening opening, flowing wordmark, daily guardian thumbnails, graceful line-art fallback, zero regression.
 
