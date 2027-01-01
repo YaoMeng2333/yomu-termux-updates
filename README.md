@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.2.4 硬链接根治版 / Hardlink-Fix Edition · Latest
+## v8.3.0 深渊真彩版 / Abyss Truecolor Edition · Latest
+
+首页仪式做满（字符终端物理上限）：原创程序化真彩主视觉（蓝紫粉星云、星球光晕星环、蝴蝶结、巨眼、触手）base64 内嵌，chafa 半块真彩渲染+缓存，宽度自适应不破版；开场星云汇聚、巨眼睁开四帧动画约 0.9 秒可跳过可关；字标流光、五神守护真彩小图按日轮换；chafa 不可用自动回退线框画，系统卡真实数据与既有修复零回归。Home ritual maxed: original procedural truecolor hero art embedded base64, chafa half-block rendering with cache, four-frame eye-opening opening, flowing wordmark, daily guardian thumbnails, graceful line-art fallback, zero regression.
+
+## v8.2.4 硬链接根治版 / Hardlink-Fix Edition
 
 Debian/Alpine/aider + 首页数据真机根治：安卓不许硬链接导致 tar 解包 rootfs 整包失败，改两遍法（硬链接成员排除解包后逐个复制成独立副本）；Debian/Alpine 共用大陆 lxc 镜像（清华主南大备，SHA256SUMS 校验）+ 无硬链接解包 + proot 直登验证；安装与补回顺序 Alpine→aider→Debian，aider 走 Alpine Python 3.12+uv 立即落地；首页储存/电池/局域网/运行时间多路解析兜底不再假 0/未知，守护文案完整。Real-device fixes: two-pass hardlink-free rootfs extraction for Android's no-hardlink filesystem; Debian/Alpine share mainland lxc mirrors with checksum verification and direct-login checks; Alpine-first order so aider lands on Python 3.12 immediately; home storage/battery/LAN/uptime multi-path parsing with no fake zeros.
 
