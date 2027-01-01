@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.3.2 五项根治版 / Five-Fix Edition · Latest
+## v8.4.0 线描模块版 / Line-Art Modular Edition · Latest
+
+审美裁决落地：主视觉默认线描精致版（精细描线星云/巨眼/星球/蝴蝶结、蓝紫粉渐变、留白呼吸），真彩色块可选，「首页模式 线描/真彩」切换；双模式各自拉满（真彩主图 1080x630 高精重绘、chafa quad 符号集、守护双备）。首页完整模块化：七模块可开关/换样式/调顺序，「首页模块」中文菜单管理，配置持久化升级保留。Aesthetic verdict landed: refined line-art hero by default, truecolor blocks optional via 首页模式; both modes maxed (hi-res redraw, quad symbols). Fully modular home with toggle/restyle/reorder via 首页模块 menu, config persists across upgrades.
+
+## v8.3.2 五项根治版 / Five-Fix Edition
 
 真机五项反馈根治：OTA 清单缓存穿透+GitHub API 兜底（不再误报最新，显示源上版本与抓取时间）；守护小图/内部读文件改 _yomu_cat 绝对路径绕开 cat=bat 别名（无 File 头行号）；运行时间多路解析不假 0；局域网私网优选排除代理接口；中文命令全量 ~/.local/bin wrapper，非交互 shell 可调用。Five real-device fixes: OTA manifest cache-busting with GitHub API fallback; absolute-path cat bypassing the bat alias; multi-path uptime without fake zeros; LAN private-IP preference excluding proxy interfaces; all Chinese commands as ~/.local/bin wrappers callable non-interactively.
 

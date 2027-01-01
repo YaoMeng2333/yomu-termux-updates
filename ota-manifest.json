@@ -1,10 +1,10 @@
 {
-  "version": "8.3.2",
+  "version": "8.4.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "ca69a3431359f40c408d39bd732cb9b028f77568b6031dc366e3d7b75e6826da",
-  "size": 1699480,
-  "changelog_zh": "v8.3.2 五项根治版（真机五项反馈根治）：①OTA 检测不到新版——manifest 请求加缓存穿透（随机参数+no-cache 头）与 GitHub API contents 兜底，OTA检查/更新显示源上版本与清单抓取时间/路径，安装器下载同样缓存穿透，CDN 旧清单不再误报最新。②守护小图带 File 路径与行号——cat 别名成 bat 且 zsh 别名解析期展开、command cat 仍变 bat，内部读文件/渲染全量改 _yomu_cat 绝对路径，绝不带文件头行号。③运行时间假 0——/proc/uptime、uptime 命令、/proc/stat btime 多路解析，全失败显示「未知」不许假 0。④局域网误抓代理地址——私网优选 192.168>10>172.16/12 并排除 tun/proxy/vpn 虚拟接口。⑤懒人一键非交互失效——中文命令全量注册 ~/.local/bin 可执行 wrapper（495 个），exec zsh -c 也能调用，PATH 写入 .zshrc。模拟验证五项全过。",
-  "changelog_en": "v8.3.2 Five-Fix Edition (five real-device issues fixed): (1) OTA missed new versions — manifest fetch now cache-busts (random query + no-cache headers) with a GitHub API contents fallback; OTA check/update show source version and fetch time/path; installer download cache-busts too, so stale CDN manifests no longer report up-to-date. (2) Guardian thumbnail showed File path and line numbers — cat is aliased to bat and zsh expands aliases at parse time, so even command cat became bat; all internal file reads/rendering now use _yomu_cat absolute path, never headers or line numbers. (3) Fake zero uptime — multi-path parsing via /proc/uptime, uptime command, /proc/stat btime; shows unknown instead of fake zero. (4) LAN grabbed proxy address — private-IP preference 192.168>10>172.16/12 excluding tun/proxy/vpn interfaces. (5) Lazy one-key failed non-interactively — all Chinese commands registered as ~/.local/bin executable wrappers (495), callable from exec zsh -c; PATH written to .zshrc. All five simulation-verified.",
+  "sha256": "1ba947e83026b0eca670437afaeb1ca0e034f69ba9967f484b0fdd6ef5d8b985",
+  "size": 1697238,
+  "changelog_zh": "v8.4.0 线描模块版（双模式拉满+首页模块化）：审美裁决落地——真彩马赛克不如线框顺眼，主视觉默认改线描精致版（精细描线星云/巨眼/星球/蝴蝶结、蓝紫粉逐行渐变、留白呼吸），真彩色块降为可选，「首页模式 线描/真彩」切换；两种模式各自拉满，真彩主图高精重绘（1080x630 星云光晕/星球云带/蝴蝶结蕾丝/巨眼虹膜血丝/触手吸盘）、chafa 渲染升级 quad 符号集，守护五神线描剪影与真彩小图双备。首页完整模块化：主视觉/字标/问候/守护/系统卡/快捷行/提醒七模块可开关、可换样式、可调顺序，「首页模块」中文菜单管理，配置持久化升级保留。数据真实/不破版/开场动画保留，模拟四档宽度零超宽。",
+  "changelog_en": "v8.4.0 Line-Art Modular Edition (both modes maxed + modular home): aesthetic verdict landed — truecolor mosaic looked worse than line art, so the hero defaults to refined line art (fine nebula/eye/planet/bow linework, blue-purple-pink row gradients, breathing whitespace) with truecolor blocks as an option via 首页模式 线描/真彩. Both modes maxed: truecolor hero redrawn hi-res (1080x630 nebula glow, planet cloud bands, lace bow, iris veins, tentacle suckers), chafa upgraded to quad symbols, guardian line silhouettes and truecolor thumbs both included. Fully modular home: hero/wordmark/greeting/guardian/system-card/shortcuts/alerts can toggle, restyle and reorder via the 首页模块 Chinese menu, config persists across upgrades. Real data, zero wrapping, opening animation retained; four-width simulation passed.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T08:26:00+08:00"
+  "published_at": "2027-01-01T08:34:00+08:00"
 }
