@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v11.1.0 失败清单清零版（完整包含 v1-v11.0.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v11.2.0 自动滚动与长任务熔断版（完整包含 v1-v11.1.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 # v9.5.1 递归根治：~/.local/bin 里的中文命令 wrapper 若与系统命令同名
@@ -22,7 +22,7 @@ if [ "${SHLVL:-1}" -gt 50 ]; then
 fi
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="11.1.0"
+YOMU_VERSION="11.2.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -65,7 +65,12 @@ ritual_whispers=(
   "低语：千面之神窃笑，镜像在大陆彼端回应……"
   "低语：光球门扉微启，万物归一，一即万物……"
 )
-ritual_enabled() { [ -t 1 ] && [ -z "${YOMU_NO_RITUAL:-}" ]; }
+# v11.2.0 自动滚动根治：install_aider/alpine/debian 经 tee 管道时 stdout 非 tty，
+# 旧版 ritual_enabled 判假 → 心跳退化为每 30 秒换行堆行（真机 python3.12 堆到
+# 510s）、界面不原地刷新不自动下滚。心跳改直写 /dev/tty 单行原地，管道只收日志。
+YOMU_TTY_OK=0; { : > /dev/tty; } 2>/dev/null && YOMU_TTY_OK=1
+ritual_enabled() { { [ -t 1 ] || [ "${YOMU_TTY_OK:-0}" = 1 ]; } && [ -z "${YOMU_NO_RITUAL:-}" ]; }
+yomu_tty_printf() { if [ "${YOMU_TTY_OK:-0}" = 1 ]; then printf "$@" > /dev/tty 2>/dev/null || printf "$@"; else printf "$@"; fi; }
 # ===== v9.2.0 窄屏防刷屏引擎：唯一输出源 + 宽度截断 + 2 秒节流 + 负载守护 =====
 # 真机 0 分根因：心跳单行文案（帧+长标签+百分比+剩余+已等+熔断+守护全名）
 # 远超竖屏终端宽度（约 40 列）自动折行，\r 只能回到最后一个视觉行，
@@ -120,18 +125,19 @@ yomu_beat_budget() { printf '%s' $(( ${YOMU_COLS_CACHE:-40} - 1 )); }
 # 缓存写在子 shell 里丢失，每帧 stty+awk fork（子进程风暴同类缺陷）。
 yomu_cols >/dev/null 2>&1 || true
 yomu_beat_render() {
-  # 唯一心跳渲染入口：截断到终端宽度内，\r 原地刷新，绝不换行、绝不折行。
-  [ -t 1 ] || return 0
+  # 唯一心跳渲染入口：截断到终端宽度内，\r 原地刷新，绝不换行、绝不折行、不堆行。
+  ritual_enabled || return 0
   local _b=$(( ${YOMU_COLS_CACHE:-40} - 1 ))
   # v9.2.1 快路径：字符数×2 不超预算必不折行，免 fork python3（每帧子进程拖卡根源之一）
-  if [ $(( ${#1} * 2 )) -le "$_b" ]; then printf '\r\033[K%s' "$1"; return 0; fi
-  printf '\r\033[K%s' "$(yomu_fit "$1" "$_b")"
+  if [ $(( ${#1} * 2 )) -le "$_b" ]; then yomu_tty_printf '\r\033[K%s' "$1"; return 0; fi
+  yomu_tty_printf '\r\033[K%s' "$(yomu_fit "$1" "$_b")"
 }
 yomu_beat_acquire() { mkdir -p "$config_dir" 2>/dev/null; printf '%s\n' "$$" > "$YOMU_BEAT_OWNER_FILE" 2>/dev/null || true; }
 yomu_beat_release() {
   local _o=""; _o="$(cat "$YOMU_BEAT_OWNER_FILE" 2>/dev/null)"
   [ "$_o" = "$$" ] && rm -f "$YOMU_BEAT_OWNER_FILE" 2>/dev/null
-  [ -t 1 ] && printf '\r\033[K'
+  # v11.2.0：清心跳行后补换行，界面自动下滚一格，新输出永远落在底部可见区
+  ritual_enabled && yomu_tty_printf '\r\033[K\n'
   return 0
 }
 # v11.0.0：Android /proc/loadavg 受限（Permission denied）。旧写法
@@ -347,7 +353,7 @@ section() {
   yomu_stage "$title" "开始"
   ritual_guardian_idx=$((ritual_guardian_idx + 1))
   # v9.1.3 转场平滑：先清单行心跳，再星轨渐入，绝不突兀覆盖/刷屏
-  printf '\r\033[K'
+  yomu_tty_printf '\r\033[K\n'
   if ritual_enabled; then
     yomu_beat_render "✦ 星轨流转 ✦"
     sleep 0.3
@@ -376,6 +382,11 @@ run_with_ritual() {
   local log_file="$1" label="$2"; shift 2
   local timeout_sec="${YOMU_TIMEOUT_SEC:-900}"
   case "$timeout_sec" in ''|*[!0-9]*) timeout_sec=0 ;; esac
+  # v11.2.0 长任务总预算：单组件默认 180 秒封顶（真机 aider 单路径 900/1800 秒
+  # 干等 510 秒实锤）。全量升级/包组等确需长时者显式 YOMU_LONG_OK=1 豁免。
+  if [ "${YOMU_LONG_OK:-0}" != 1 ] && [ "$timeout_sec" -gt "${YOMU_COMPONENT_BUDGET_SEC:-180}" ]; then
+    timeout_sec="${YOMU_COMPONENT_BUDGET_SEC:-180}"
+  fi
   local short_label; short_label="$(yomu_short_label "$label")"
   yomu_beat_acquire
   # stdin 接 /dev/null：后台命令读 tty 会被 SIGTTIN 挂起（真机 suspended tty input 实锤），
@@ -2121,8 +2132,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
-       || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
+       || YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
       tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"; return 0
     fi
     tail -n 15 "$log_file" 2>/dev/null
@@ -2131,8 +2142,17 @@ install_aider() {
   fi
   echo "ℹ 系统 Python 3.$py_minor 超出 aider-chat 支持范围（<3.13），多路径隔离安装（Termux python3.12/Alpine/Debian/原生 uv）……"
   # v11.1.0 路径零：Termux/TUR python3.12 原生 Bionic 可跑，不依赖 proot
-  if command -v python3.12 >/dev/null 2>&1 || { [ "${YOMU_OFFLINE:-0}" -ne 1 ] && YOMU_TIMEOUT_SEC=300 run_with_ritual "$log_file" "安装 python3.12" pkg install -y python3.12; }; then
-    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "python3.12 venv 安装 aider" sh -lc 'python3.12 -m venv "$HOME/.aider-venv312" && "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade aider-chat || "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat'; then
+  # v11.2.0 快速失败：先 apt-cache 查候选（15 秒封顶），包不存在立即跳过不干等；
+  # 安装/venv 各 180 秒单组件熔断，超时降级下一路径并记清单（调用方汇总）。
+  local _py312_ok=0
+  if command -v python3.12 >/dev/null 2>&1; then _py312_ok=1
+  elif [ "${YOMU_OFFLINE:-0}" -ne 1 ] && timeout 15 apt-cache policy python3.12 2>/dev/null | grep -Eq 'Candidate:[[:space:]]*[0-9]'; then
+    YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "安装 python3.12" pkg install -y python3.12 && _py312_ok=1
+  else
+    echo "⚠ python3.12 包无候选（源内不存在），快速跳过路径零，不干等。"
+  fi
+  if [ "$_py312_ok" -eq 1 ]; then
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "python3.12 venv 安装 aider" sh -lc 'python3.12 -m venv "$HOME/.aider-venv312" && "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade aider-chat || "$HOME/.aider-venv312/bin/pip" install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat'; then
       mkdir -p "$HOME/.local/bin"
       printf '#!/bin/sh\nexec "$HOME/.aider-venv312/bin/aider" "$@"\n' > "$HOME/.local/bin/aider"
       chmod +x "$HOME/.local/bin/aider"
@@ -2145,7 +2165,7 @@ install_aider() {
   local alpine_tail=''
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
     echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
       set -e
       sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
       apk --timeout 30 update
@@ -2175,7 +2195,7 @@ install_aider() {
   # 路径二：Debian + uv Python 3.12
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/debian" ]; then
     echo "✦ 路径二：proot Debian 内 uv 指定 Python 3.12……"
-    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Debian 内隔离安装 aider" _yomu_distro_exec debian bash -lc '
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "Debian 内隔离安装 aider" _yomu_distro_exec debian bash -lc '
       set -e
       export DEBIAN_FRONTEND=noninteractive
       apt-get -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1 update -qq
@@ -2207,10 +2227,10 @@ install_aider() {
   # 路径三：Termux 原生 uv（官方 main 源）隔离
   echo "✦ 路径三：Termux 原生 uv 隔离……"
   if ! command -v uv >/dev/null 2>&1; then
-    YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "安装 uv" pkg install -y uv || true
+    YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "安装 uv" pkg install -y uv || true
   fi
   if command -v uv >/dev/null 2>&1; then
-    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "原生 uv 隔离安装 aider" uv tool install --force --python 3.12 aider-chat \
+    if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "原生 uv 隔离安装 aider" uv tool install --force --python 3.12 aider-chat \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
       tail -n 15 "$log_file" 2>/dev/null
       echo "✓ aider 已隔离安装（路径三原生 uv + Python 3.12），命令 aider 可用。"
@@ -21086,7 +21106,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='11.1.0'
+YOMU_TERMUX_VERSION='11.2.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -26379,8 +26399,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
-       || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
+       || YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
       tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"; return 0
     fi
     tail -n 15 "$log_file" 2>/dev/null
@@ -26393,7 +26413,7 @@ install_aider() {
   local alpine_tail=''
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
     echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
+    if YOMU_TIMEOUT_SEC=180 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
       set -e
       sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
       apk --timeout 30 update
@@ -26640,12 +26660,28 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v11.1.0 失败清单清零版主安装器（完整包含 v11.0.0，版本 11.1.0）
+- `yomu-termux-install.sh`：v11.2.0 自动滚动与长任务熔断版主安装器（完整包含 v11.1.0，版本 11.2.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v11.2.0 自动滚动与长任务熔断版
+- 真机 aider python3.12 干等 510 秒、界面不自动下滚根治：
+  经 tee 管道时 stdout 非 tty，心跳曾退化为每 30 秒堆行；
+  改直写 /dev/tty 单行原地刷新，清行补换行自动下滚，
+  阶段转场先下滚再出标题仪表盘。
+- 长任务总预算：单组件默认 180 秒封顶熔断降级记清单
+  （全量升级/包组显式豁免）；aider 各路径 900/1800 秒
+  全部收紧到 180 秒。
+- python3.12 先 apt-cache 查候选（15 秒封顶），包不存在
+  快速失败跳过路径零，不再干等。
+- v11.2.0 Auto-scroll & long-task budget: heartbeat writes
+  directly to /dev/tty (single-line in-place, no 30s line
+  stacking through tee pipes), stage transitions scroll
+  down, per-component 180s budget cap, python3.12
+  candidate precheck with fast failure. Direct upgrade.
 
 ## v11.1.0 失败清单清零版
 - 真机失败单根治：镜像明明可达却误判离线跳过全部包组——

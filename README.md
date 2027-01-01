@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v11.1.0 失败清单清零版 / Failure-List Zeroing · Latest
+## v11.2.0 自动滚动与长任务熔断版 / Auto-Scroll & Long-Task Budget · Latest
+
+真机 aider python3.12 干等 510 秒、界面不自动下滚根治：心跳直写 /dev/tty 单行原地刷新（不再经 tee 管道每 30 秒堆行）、阶段转场自动下滚；单组件 180 秒封顶熔断；python3.12 候选预检快速失败。Fixes the 510s aider wait and non-scrolling UI: heartbeat writes directly to /dev/tty in-place, per-component 180s budget cap, python3.12 candidate precheck.
+
+## v11.1.0 失败清单清零版 / Failure-List Zeroing
 
 真机失败单根治：镜像可达却误判离线跳过全部包组（主源优先单独验证 120 秒、成功补副源、部分成功纠偏、最多试 4 源、判离线前 DNS/直连/代理诊断）；Alpine/Debian 残破 rootfs 自动重置+ELF 解释器校验；aider 新增 python3.12 原生 venv 路径；字体镜像轮换；失败清单去重。Fixes false-offline misjudgment, broken proot rootfs, aider and font paths, and failure-list duplication.
 
