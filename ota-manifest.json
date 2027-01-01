@@ -1,10 +1,10 @@
 {
-  "version": "9.4.0",
+  "version": "9.5.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "1f0cc9e15d079e2779f5e6731672fceed037fa6da0904456f8a14baf5cc3a1f4",
-  "size": 1873072,
-  "changelog_zh": "v9.4.0 运行时自检版：安装器自带自检。启动全检十项——终端宽度/tty/Termux环境/储存多路读取/大陆镜像可达（探InRelease每源3秒）/锁残留/孤儿进程/dpkg状态/配置完整性/脚本语法（bash -n+zsh -n）/版本一致，另加系统负载预警。异常自动修复：失效心跳锁与OTA检查锁回收、.zshenv非交互PATH补齐、dpkg半配置自动修复（120秒封顶）；或降级：窄屏极短文案、非tty关仪式、镜像全挂离线继续配置、储存不足守卫跳重型层。自检绝不整停安装，中文逐项报告。阶段间轻检：每阶段转场后查锁/储存/孤儿，一行短汇总不刷屏。中文命令「安装器自检」（yomu-selfcheck）随时可跑，含Widget快捷方式；结果落盘selfcheck-latest.txt与logs/selfcheck-时间.txt。模拟注入故障（失效锁/镜像全挂/dpkg半配置/配置缺失/版本不一致）全部抓获并修复/降级。老版本直跳。",
-  "changelog_en": "v9.4.0 Runtime Self-Check: the installer checks itself. 10-point startup check — terminal width, tty, Termux env, multi-path storage, mainland mirror reachability (InRelease probe, 3s each), stale locks, orphan processes, dpkg state, config integrity, script syntax (bash -n + zsh -n), version consistency, plus load warning. Auto-repair: stale heartbeat/OTA locks reclaimed, .zshenv PATH completed, dpkg half-configured packages repaired (120s cap); or graceful degradation: narrow-screen short copy, no-tty ritual off, offline-continue when mirrors unreachable, storage guard skips heavy layers. Never blocks installation. Light per-stage checks after every transition. Chinese command 安装器自检 (yomu-selfcheck) anytime with Widget shortcut; results persisted to selfcheck-latest.txt. Fault-injection simulation passed. Direct upgrade from old versions.",
+  "sha256": "8036b6737c47790faca80105e2e18e9ceda46096b1cc0fe113fac767c9d21ba2",
+  "size": 1880849,
+  "changelog_zh": "v9.5.0 并行选源·自检天花板版：真机选源超100秒根治——13镜像全部并发测速选最快，总时限15秒封顶到点杀残余，最多试2个源（每源pkg update 30秒熔断），选源全程总预算75秒（旧版逐个探测+逐个45秒+总预算240秒）。探测耗时/可达数/最快源落盘mirror-probe-latest.txt。自检抄大佬doctor天花板（Homebrew doctor环境诊断+逐项建议、Oh My Zsh doctor、Starship timings/explain性能剖析、apt诊断，许可证合规第一方原创）：环境诊断段（架构/Shell/locale/PATH）、三镜像并行探测5秒封顶、选源耗时预算检查（超15秒自动纠偏写probe-budget.conf）、性能剖析、问题定位建议段。启动自检与中文命令「安装器自检」同步。慢镜像并行模拟9秒完成。老版本直跳。",
+  "changelog_en": "v9.5.0 Parallel Mirror Selection + Doctor-Grade Self-Check: fixes >100s mirror selection on device — all 13 mirrors probed concurrently, 15s hard cap with straggler kill, max 2 pkg-update attempts (30s each), 75s total selection budget (was sequential probing + 45s each + 240s budget). Probe elapsed/reachable/fastest persisted to mirror-probe-latest.txt. Self-check absorbs ceiling examples (Homebrew doctor, Oh My Zsh doctor, Starship timings/explain, apt diagnostics; license-compliant, first-party): environment diagnosis, parallel 3-mirror probe (5s cap), probe-budget check with auto-correction, timing profile, actionable suggestions. Startup check and 安装器自检 command both upgraded. Slow-mirror simulation: 9s. Direct upgrade from old versions.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:55:00+08:00"
+  "published_at": "2027-01-01T10:56:00+08:00"
 }

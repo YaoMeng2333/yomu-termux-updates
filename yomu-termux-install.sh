@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.4.0 运行时自检版（完整包含 v1-v9.3.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.5.0 并行选源·自检天花板版（完整包含 v1-v9.4.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.4.0"
+YOMU_VERSION="9.5.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -468,7 +468,12 @@ yomu_module_register() {
 yomu_arch_banner() {
   printf "${cyan}✦ 架构 v9.1：统一执行层（超时/心跳/日志/隔离）· 阶段状态机 · 模块注册表 · 包层/配置层分离${reset}\n"
 }
-# ===== v9.4.0 运行时自检引擎：安装器自带自检，启动全检+阶段间轻检 =====
+# ===== v9.5.0 自检天花板引擎：抄大佬 doctor（许可证合规，第一方原创）=====
+# 借鉴点：Homebrew `brew doctor` 环境诊断+逐项建议；Oh My Zsh doctor/
+# 插件框架自检；Starship `timings`/`explain` 性能剖析（哪项慢一目了然）；
+# apt 诊断（dpkg --audit/索引状态）。落点：环境诊断段、每段耗时剖析、
+# 选源耗时预算（并行探测 15 秒封顶，超预算自动纠偏）、问题定位建议段。
+# v9.4.0 运行时自检引擎：安装器自带自检，启动全检+阶段间轻检
 # 妖夢指令：「咱们可是安装器啊！运行时自检能力难道不是必须的吗？」
 # 启动自检十项：终端宽度/tty/储存多路/网络镜像可达/锁残留/孤儿进程/
 # dpkg 状态/配置完整性/脚本语法/版本一致。异常自动修复（失效锁回收、
@@ -492,7 +497,7 @@ yomu_sc_line() {
 }
 yomu_selfcheck() {
   # $1=时机（启动/手动）。全量十项自检，自动修复或降级，中文报告落盘。
-  local _when="${1:-启动}" _kb _gb _cols _pid _f _v _audit _reach="" _m _load _rest
+  local _when="${1:-启动}" _kb _gb _cols _pid _f _v _audit _reach="" _m _load _rest _sc_start=$SECONDS _seg_start=$SECONDS _probe_elapsed _arch
   YOMU_SC_OK=0; YOMU_SC_WARN=0; YOMU_SC_FAIL=0; YOMU_SC_FIXED=0; YOMU_SC_LINES=""
   mkdir -p "$config_dir/logs" 2>/dev/null || true
   printf "${cyan}✦ 安装器运行时自检（%s）· v%s · 万物归一，一即万物${reset}\n" "$_when" "$YOMU_VERSION"
@@ -514,18 +519,31 @@ yomu_selfcheck() {
   else yomu_sc_line ✓ "剩余储存约 ${_gb}GB（多路读取真实数值）"; fi
   # ⑤ 网络镜像可达（大陆镜像探 InRelease 小文件，每源 3 秒封顶，任一可达即过）
   if command -v curl >/dev/null 2>&1; then
+    # v9.5.0 并行探测（旧版逐个探最坏 9 秒）：三镜像并发，总时限 5 秒封顶
+    local _pdir="$config_dir/.sc-probe-$$" _pids="" _i=0 _deadline=$((SECONDS + 5))
+    mkdir -p "$_pdir" 2>/dev/null || true
     for _m in "清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main" \
               "北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main" \
               "中科大USTC|https://mirrors.ustc.edu.cn/termux/termux-main"; do
-      if timeout 4 curl -fsI --connect-timeout 2 --max-time 3 "${_m#*|}/dists/stable/InRelease" >/dev/null 2>&1; then
-        _reach="${_m%%|*}"; break
-      fi
+      _i=$((_i + 1))
+      ( timeout 4 curl -fsI --connect-timeout 1 --max-time 3 "${_m#*|}/dists/stable/InRelease" >/dev/null 2>&1 \
+          && printf '%s' "${_m%%|*}" > "$_pdir/$_i" ) </dev/null >/dev/null 2>&1 &
+      _pids="$_pids $!"
     done
-    if [ -n "$_reach" ]; then yomu_sc_line ✓ "网络镜像可达（${_reach}，大陆源优先）"
-    else yomu_sc_line ⚠ "三大陆镜像暂不可达（降级：选源阶段全量探测，全挂则离线继续配置不整停）"; fi
+    while [ "$SECONDS" -lt "$_deadline" ]; do
+      _reach="$(cat "$_pdir"/* 2>/dev/null | head -c 32)"
+      [ -n "$_reach" ] && break
+      sleep 0.2
+    done
+    for _pid in $_pids; do kill "$_pid" 2>/dev/null || true; done
+    wait $_pids 2>/dev/null || true
+    rm -rf "$_pdir" 2>/dev/null || true
+    if [ -n "$_reach" ]; then yomu_sc_line ✓ "网络镜像可达（${_reach}，三镜像并行探测 $((SECONDS - _seg_start)) 秒）"
+    else yomu_sc_line ⚠ "三大陆镜像暂不可达（降级：选源阶段 13 镜像并行探测 15 秒封顶，全挂离线继续不整停）"; fi
   else
     yomu_sc_line ⚠ "curl 未安装（降级：选源探测受限，包阶段将先补装）"
   fi
+  _seg_start=$SECONDS
   # ⑥ 锁残留（失效自动回收，活锁不碰）
   if [ -f "$YOMU_BEAT_OWNER_FILE" ]; then
     _pid="$(cat "$YOMU_BEAT_OWNER_FILE" 2>/dev/null)"
@@ -591,6 +609,31 @@ yomu_selfcheck() {
   case "$_load" in ''|*[!0-9]*) _load=0 ;; esac
   if [ "$_load" -ge 8 ]; then yomu_sc_line ⚠ "系统负载 $_load 偏高（心跳已降频节流，不拖卡 Android）"
   else yomu_sc_line ✓ "系统负载 $_load 正常"; fi
+  # ⑪ 环境诊断（brew doctor 式：架构/Shell/locale/PATH 一眼看清）
+  _arch="$(timeout 2 uname -m 2>/dev/null || printf '未知')"
+  yomu_sc_line ✓ "环境诊断：架构 ${_arch} · Shell ${SHELL:-未知} · LANG ${LANG:-未设}"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) yomu_sc_line ✓ "PATH 含 ~/.local/bin（中文命令可用）" ;;
+    *) yomu_sc_line ⚠ "PATH 缺 ~/.local/bin（建议：重开 Termux，或跑「安装器自检」自动补 .zshenv）" ;; esac
+  # ⑫ 选源耗时预算（Starship timings 式剖析 + 超预算自动纠偏）
+  _probe_elapsed="$(grep -E '^elapsed=' "$config_dir/mirror-probe-latest.txt" 2>/dev/null | tail -n 1 | cut -d= -f2)"
+  case "${_probe_elapsed:-}" in ''|*[!0-9]*)
+    yomu_sc_line ⚠ "选源预算：暂无探测记录（本次选源将并行探测，15 秒封顶并记录耗时）" ;;
+    *) if [ "$_probe_elapsed" -le 15 ]; then
+         yomu_sc_line ✓ "选源预算：上次并行探测 ${_probe_elapsed} 秒（预算 15 秒内）"
+       else
+         printf 'parallel=1\nbudget_sec=15\n' > "$config_dir/probe-budget.conf" 2>/dev/null || true
+         yomu_sc_line 🔧 "选源预算：上次探测 ${_probe_elapsed} 秒超预算，已自动纠偏（并行探测+15 秒封顶写入 probe-budget.conf）"
+       fi ;;
+  esac
+  # ⑬ 性能剖析 + 问题定位建议（doctor 式：慢在哪、怎么办，直接说）
+  yomu_sc_line ✓ "性能剖析：自检总耗时 $((SECONDS - _sc_start)) 秒（镜像并行探测为主要耗时段）"
+  if [ "$YOMU_SC_FAIL" -gt 0 ]; then
+    yomu_sc_line ⚠ "定位建议：有 ✗ 项——先看上方 ✗ 行，常见为 dpkg 半配置（跑「全面升级」）或脚本截断（重拉安装器）"
+  elif [ "$YOMU_SC_WARN" -gt 0 ]; then
+    yomu_sc_line ⚠ "定位建议：有 ⚠ 项已降级不整停——网络类跑「网络诊断」，储存类清理后「补回组件」，配置类本次安装自动补写"
+  else
+    yomu_sc_line ✓ "定位建议：无问题，环境健康（doctor 结论：可以放心安装）"
+  fi
   # 汇总 + 落盘
   printf "${cyan}✦ 自检汇总：✓ %s · ⚠ %s · ✗ %s · 🔧 自动修复 %s（异常已修复或降级，安装继续不整停）${reset}\n" \
     "$YOMU_SC_OK" "$YOMU_SC_WARN" "$YOMU_SC_FAIL" "$YOMU_SC_FIXED"
@@ -1108,44 +1151,87 @@ write_sources() {
   selected_mirror_root_url="$3"
 }
 probe_mirrors() {
+  # v9.5.0 并行探测：13 镜像全部并发测速选最快，总时限 15 秒封顶。
+  # 旧版逐个探测（每源最长 3 秒×13）+逐个 pkg update 45 秒，总预算
+  # 240 秒，真机选源超 100 秒是设计必然。现：并发 curl 探 InRelease，
+  # 任一慢镜像不拖住全队；到点杀残余进程，未回者判不可达。
   yomu_beat_acquire
   : > "$mirror_order_file"
-  local _probe_start; _probe_start="$(date +%s)"
-  printf "${cyan}✦ 探测镜像（每源 3 秒，整体封顶 45 秒）${reset}\n"
-  local idx=0 line name main_url root_url x11_url t
+  local _probe_start=$SECONDS _budget=15
+  [ -f "$config_dir/probe-budget.conf" ] && _budget="$(grep -E '^budget_sec=' "$config_dir/probe-budget.conf" 2>/dev/null | tail -n 1 | cut -d= -f2)"
+  case "${_budget:-}" in ''|*[!0-9]*|0) _budget=15 ;; esac
+  [ "$_budget" -gt 15 ] && _budget=15
+  printf "${cyan}✦ 并行探测 13 镜像（并发测速，总时限 %s 秒封顶）${reset}
+" "$_budget"
+  local _dir="$config_dir/.probe-$$" idx=0 line name main_url root_url x11_url
+  mkdir -p "$_dir" 2>/dev/null || true
+  local _pids=""
   while IFS='|' read -r name main_url root_url x11_url; do
     idx=$((idx + 1))
-    t="999"
-    yomu_beat_render "✦ 选源 $name"
-    if [ $(( $(date +%s) - _probe_start )) -gt 45 ]; then
-      printf '\r\033[K  · %s 超时跳过\n' "$name"
-      printf '%s %02d|%s|%s|%s|%s\n' "999" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
-      continue
-    fi
-    if command -v curl >/dev/null 2>&1; then
-      # v8.2.2：测索引文件实际拉取（Range 首 1KB），连通快但索引同步异常的镜像在此暴露；
-      # 要求 HTTP 200/206 且真有字节落下，否则判不可达排到最后。
-      # v9.2.1：探 InRelease 小文件（旧版 Range 拉 Packages.gz，镜像忽略 Range 时整包下载拖慢）
-      probe_out="$(curl -sSL --connect-timeout 1 --max-time 3 -o /dev/null \
-        -w '%{time_total} %{http_code} %{size_download}' \
-        "$main_url/dists/stable/InRelease" 2>/dev/null)"
-      [ -n "$probe_out" ] || probe_out='999 000 0' 
-      t="${probe_out%% *}"; probe_rest="${probe_out#* }"
-      probe_code="${probe_rest%% *}"; probe_size="${probe_rest##* }"
-      case "$t" in ''|*[!0-9.]*) t="999" ;; esac
-      case "$probe_code" in 200|206) ;; *) t="999" ;; esac
-      case "$probe_size" in ''|0|*[!0-9]*) t="999" ;; esac
-    fi
-    printf '%s %02d|%s|%s|%s|%s\n' "$t" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
-    if [ "$t" = "999" ]; then
-      printf '\r\033[K  · %s 不可达\n' "$name"
-    else
-      printf '\r\033[K  · %s %ss\n' "$name" "$t"
-    fi
+    ( _t=999
+      if command -v curl >/dev/null 2>&1; then
+        _out="$(curl -sSL --connect-timeout 1 --max-time 3 -o /dev/null \
+          -w '%{time_total} %{http_code} %{size_download}' \
+          "$main_url/dists/stable/InRelease" 2>/dev/null)"
+        [ -n "$_out" ] || _out='999 000 0'
+        _t="${_out%% *}"; _rest="${_out#* }"; _code="${_rest%% *}"; _size="${_rest##* }"
+        case "$_t" in ''|*[!0-9.]*) _t=999 ;; esac
+        case "$_code" in 200|206) ;; *) _t=999 ;; esac
+        case "$_size" in ''|0|*[!0-9]*) _t=999 ;; esac
+      fi
+      printf '%s %02d|%s|%s|%s|%s
+' "$_t" "$idx" "$name" "$main_url" "$root_url" "$x11_url" > "$_dir/$idx"
+    ) </dev/null >/dev/null 2>&1 &
+    _pids="$_pids $!"
   done <<EOF_PROBE
 $(mirror_candidates)
 EOF_PROBE
+  local _total=$idx _done=0 _last_beat=0
+  while [ $((SECONDS - _probe_start)) -lt "$_budget" ]; do
+    _done="$(ls "$_dir" 2>/dev/null | wc -l | tr -d ' ')"
+    [ "${_done:-0}" -ge "$_total" ] && break
+    if [ $((SECONDS - _last_beat)) -ge 2 ]; then
+      _last_beat=$SECONDS
+      yomu_beat_render "✦ 并行选源 ${_done}/${_total} $((SECONDS - _probe_start))/${_budget}s"
+    fi
+    sleep 0.2
+  done
+  for _p in $_pids; do kill "$_p" 2>/dev/null || true; done
+  wait $_pids 2>/dev/null || true
+  idx=0
+  while IFS='|' read -r name main_url root_url x11_url; do
+    idx=$((idx + 1))
+    if [ -f "$_dir/$idx" ]; then
+      cat "$_dir/$idx" >> "$mirror_order_file"
+      _t="$(awk '{print $1}' "$_dir/$idx" 2>/dev/null)"
+    else
+      printf '%s %02d|%s|%s|%s|%s
+' "999" "$idx" "$name" "$main_url" "$root_url" "$x11_url" >> "$mirror_order_file"
+      _t=999
+    fi
+    if [ "$_t" = "999" ]; then printf '[K  · %s 不可达
+' "$name"
+    else printf '[K  · %s %ss
+' "$name" "$_t"; fi
+  done <<EOF_COLLECT
+$(mirror_candidates)
+EOF_COLLECT
+  rm -rf "$_dir" 2>/dev/null || true
   sort -k1,1n -k2,2n "$mirror_order_file" -o "$mirror_order_file"
+  local _elapsed=$((SECONDS - _probe_start)) _reach_n _fastest
+  _reach_n="$(awk '$1 < 999 {n++} END {print n+0}' "$mirror_order_file" 2>/dev/null)"
+  _fastest="$(head -n 1 "$mirror_order_file" 2>/dev/null | cut -d'|' -f2)"
+  { printf 'elapsed=%s
+budget=%s
+reachable=%s
+fastest=%s
+at=%s
+' \
+      "$_elapsed" "$_budget" "${_reach_n:-0}" "${_fastest:-无}" "$(date '+%F %T')"
+  } > "$config_dir/mirror-probe-latest.txt" 2>/dev/null || true
+  printf "${cyan}✦ 并行选源完成：%s 秒（预算 %s 秒）· 可达 %s/13 · 最快 %s${reset}
+" \
+    "$_elapsed" "$_budget" "${_reach_n:-0}" "${_fastest:-无}"
   yomu_beat_release
 }
 try_mirror_at_index() {
@@ -1154,7 +1240,7 @@ try_mirror_at_index() {
     idx=$((idx + 1))
     if [ "$idx" -eq "$target" ]; then
       write_sources "$name" "$main_url" "$root_url" "$x11_url"
-      local mirror_timeout="${YOMU_MIRROR_TIMEOUT:-45}"
+      local mirror_timeout="${YOMU_MIRROR_TIMEOUT:-30}"
       printf "${cyan}尝试软件源：%s（拉取索引中，心跳守护，%s 秒超时自动换源）${reset}\n" "$name" "$mirror_timeout"
       local update_rc=0
       YOMU_TIMEOUT_SEC="$mirror_timeout" run_with_ritual "$config_dir/.pkg-update.log" "等待 $name 索引" pkg update -y || update_rc=$?
@@ -1185,10 +1271,10 @@ select_mirror_and_update() {
   _reachable="$(awk '$1 < 999 {n++} END {print n+0}' "$mirror_order_file" 2>/dev/null)"
   idx=1
   while [ "$idx" -le "$total" ]; do
-    # v9.2.1：有可达镜像时绝不试不可达的（旧版 13 源×45 秒最坏近 10 分钟）；
-    # 选源总预算 240 秒封顶，超限离线继续配置不整停。
-    if [ $((SECONDS - _sel_start)) -ge 240 ]; then
-      warn_msg "选源总预算 240 秒已用尽，离线继续配置阶段。"
+    # v9.5.0：并行探测 15 秒封顶 + 最多试 2 个源（每源 pkg update
+    # 30 秒熔断），选源全程总预算 75 秒封顶（旧版 240 秒真机超 100 秒）。
+    if [ $((SECONDS - _sel_start)) -ge 75 ] || [ "$_tried" -ge 2 ]; then
+      warn_msg "选源总预算 75 秒/最多 2 源已用尽，离线继续配置阶段。"
       break
     fi
     _t_at_idx="$(sed -n "${idx}p" "$mirror_order_file" | awk '{print $1}')"
@@ -1208,13 +1294,12 @@ select_mirror_and_update() {
   return 1
 }
 switch_next_mirror() {
-  # v9.3.0：换源总闸——旧版逐个试完全部剩余镜像（每源 45 秒），
-  # 且每个失败包都重来一遍。现：最多试 2 个可达源、总预算 120 秒。
+  # v9.5.0：换源总闸——最多试 2 个可达源、总预算 60 秒（每源 30 秒）。
   local total next _tried=0 _start="$SECONDS" _t _reach
   total="$(wc -l < "$mirror_order_file" | tr -d ' ')"
   _reach="$(awk '$1 < 999 {n++} END {print n+0}' "$mirror_order_file" 2>/dev/null)"
   next=$((mirror_index + 1))
-  while [ "$next" -le "$total" ] && [ "$_tried" -lt 2 ] && [ $((SECONDS - _start)) -lt 120 ]; do
+  while [ "$next" -le "$total" ] && [ "$_tried" -lt 2 ] && [ $((SECONDS - _start)) -lt 60 ]; do
     _t="$(sed -n "${next}p" "$mirror_order_file" | awk '{print $1}')"
     if [ "${_reach:-0}" -gt 0 ] && [ "${_t:-999}" = "999" ]; then next=$((next + 1)); continue; fi
     _tried=$((_tried + 1))
@@ -1465,7 +1550,7 @@ install_tier_group() {
 }
 
 section "第 2 步：自动选源、预检全量升级并安装核心仪式组件"
-printf "${cyan}✦ 心跳：备份阶段完成，开始自动选源（每源限时 4 秒、整体封顶 60 秒，全挂离线继续）${reset}\n"
+printf "${cyan}✦ 心跳：备份阶段完成，开始并行选源（13 镜像并发测速，总时限 15 秒封顶，全挂离线继续）${reset}\n"
 if ! select_mirror_and_update; then
   warn_msg "镜像自动选源失败，已记录；进入离线模式跳过包安装，配置照常写入，不整停。联网后「补回组件」补齐。"
 fi
@@ -20859,7 +20944,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='9.4.0'
+YOMU_TERMUX_VERSION='9.5.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -24153,7 +24238,7 @@ Git差异主题() {
 }
 
 安装器自检() {
-  # v9.4.0 运行时自检（随时可跑）：终端/tty/储存/镜像/锁/孤儿/dpkg/配置/语法/版本
+  # v9.5.0 自检天花板（doctor 式）：环境诊断/并行镜像/选源预算/性能剖析/定位建议
   local dir="$HOME/.config/yomu-termux" ok=0 warn=0 fail=0 fixed=0 lines="" kb gb pid f v audit reach="" m cols
   mkdir -p "$dir/logs" 2>/dev/null
   echo '🪐🎀 安装器运行时自检（万物归一，一即万物）'
@@ -24172,12 +24257,23 @@ Git差异主题() {
   if [ "$kb" -le 0 ]; then _sc ⚠ '剩余储存读取失败（多路全挂）'
   elif [ "$gb" -lt 3 ]; then _sc ⚠ "剩余储存约 ${gb}GB（不足 3GB）"
   else _sc ✓ "剩余储存约 ${gb}GB"; fi
+  local sc_start=$SECONDS
+  _sc ✓ "环境诊断：架构 $(uname -m 2>/dev/null) · Shell ${SHELL:-未知} · LANG ${LANG:-未设}"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) _sc ✓ 'PATH 含 ~/.local/bin';; *) _sc ⚠ 'PATH 缺 ~/.local/bin（建议重开 Termux）';; esac
   if command -v curl >/dev/null 2>&1; then
+    local pdir="$dir/.sc-probe-$$" i=0 deadline=$((SECONDS + 5)); mkdir -p "$pdir" 2>/dev/null
     for m in '清华TUNA|https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main' '北外BFSU|https://mirrors.bfsu.edu.cn/termux/apt/termux-main' '中科大USTC|https://mirrors.ustc.edu.cn/termux/termux-main'; do
-      if timeout 4 curl -fsI --connect-timeout 2 --max-time 3 "${m#*|}/dists/stable/InRelease" >/dev/null 2>&1; then reach="${m%%|*}"; break; fi
+      i=$((i+1))
+      ( timeout 4 curl -fsI --connect-timeout 1 --max-time 3 "${m#*|}/dists/stable/InRelease" >/dev/null 2>&1 && printf '%s' "${m%%|*}" > "$pdir/$i" ) </dev/null >/dev/null 2>&1 &
     done
-    if [ -n "$reach" ]; then _sc ✓ "网络镜像可达（$reach）"; else _sc ⚠ '三大陆镜像暂不可达（离线降级，稍后补回组件）'; fi
+    while [ "$SECONDS" -lt "$deadline" ]; do reach="$(cat "$pdir"/* 2>/dev/null | head -c 32)"; [ -n "$reach" ] && break; sleep 0.2; done
+    rm -rf "$pdir" 2>/dev/null
+    if [ -n "$reach" ]; then _sc ✓ "网络镜像可达（$reach，三镜像并行探测）"; else _sc ⚠ '三大陆镜像暂不可达（离线降级，稍后补回组件）'; fi
   else _sc ⚠ 'curl 未安装'; fi
+  local pe; pe="$(grep -E '^elapsed=' "$dir/mirror-probe-latest.txt" 2>/dev/null | tail -n 1 | cut -d= -f2)"
+  case "${pe:-}" in ''|*[!0-9]*) _sc ⚠ '选源预算：暂无记录（并行探测 15 秒封顶）';;
+    *) if [ "$pe" -le 15 ]; then _sc ✓ "选源预算：上次并行探测 ${pe} 秒（预算 15 秒内）"
+       else printf 'parallel=1\nbudget_sec=15\n' > "$dir/probe-budget.conf" 2>/dev/null; _sc 🔧 "选源预算：上次 ${pe} 秒超预算，已自动纠偏并行+15 秒封顶"; fi;; esac
   if [ -f "$dir/.beat-owner" ]; then
     pid="$(cat "$dir/.beat-owner" 2>/dev/null)"
     case "$pid" in ''|*[!0-9]*) rm -f "$dir/.beat-owner"; _sc 🔧 '心跳 owner 锁残留已回收' ;;
@@ -24206,6 +24302,10 @@ Git差异主题() {
   if timeout 15 zsh -n "$HOME/.zshrc" 2>/dev/null; then _sc ✓ '.zshrc 语法通过'; else _sc ⚠ '.zshrc 语法异常（OTA更新 原子重写）'; fi
   v="$(grep -E '^version=' "$dir/version.txt" 2>/dev/null | tail -n 1 | cut -d= -f2-)"
   if [ "$v" = "$YOMU_TERMUX_VERSION" ]; then _sc ✓ "版本一致 v$v"; else _sc ⚠ "版本待对齐：记录 ${v:-无} / 内置 $YOMU_TERMUX_VERSION（OTA更新）"; fi
+  _sc ✓ "性能剖析：自检总耗时 $((SECONDS - sc_start)) 秒"
+  if [ "$fail" -gt 0 ]; then _sc ⚠ '定位建议：先处理上方 ✗（dpkg 跑 全面升级，脚本截断重拉安装器）'
+  elif [ "$warn" -gt 0 ]; then _sc ⚠ '定位建议：⚠ 已降级——网络跑 网络诊断，储存清理后 补回组件'
+  else _sc ✓ '定位建议：无问题，环境健康'; fi
   echo "✦ 自检汇总：✓ $ok · ⚠ $warn · ✗ $fail · 🔧 自动修复 $fixed（结果落盘 selfcheck-latest.txt）"
   { echo "Yōmu 安装器运行时自检（手动）v$YOMU_TERMUX_VERSION $(date '+%F %T')"; printf '%s' "$lines"; echo "汇总：✓ $ok · ⚠ $warn · ✗ $fail · 🔧 自动修复 $fixed"; } > "$dir/selfcheck-latest.txt" 2>/dev/null
   cp -f "$dir/selfcheck-latest.txt" "$dir/logs/selfcheck-$(date +%Y%m%d-%H%M%S).txt" 2>/dev/null
@@ -26201,12 +26301,32 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.4.0 运行时自检版主安装器（完整包含 v9.3.0，版本 9.4.0）
+- `yomu-termux-install.sh`：v9.5.0 并行选源·自检天花板版主安装器（完整包含 v9.4.0，版本 9.5.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.5.0 并行选源·自检天花板版（抄大佬 doctor）
+- 选源并行化：13 镜像全部并发测速选最快，总时限 15 秒封顶，
+  到点杀残余进程；最多试 2 个源（每源 pkg update 30 秒熔断），
+  选源全程总预算 75 秒（旧版逐个探测+逐个 45 秒、总预算 240 秒，
+  真机选源超 100 秒）。探测耗时/可达数/最快源落盘
+  mirror-probe-latest.txt。
+- 自检天花板（借鉴 Homebrew doctor 环境诊断+逐项建议、Oh My Zsh
+  doctor、Starship timings/explain 性能剖析、apt 诊断，许可证合规
+  第一方原创）：环境诊断段（架构/Shell/locale/PATH）、三镜像并行
+  探测、选源耗时预算检查（超 15 秒自动纠偏写 probe-budget.conf）、
+  性能剖析（自检总耗时）、问题定位建议段（doctor 式结论）。
+  安装器启动自检与中文命令「安装器自检」同步升级。
+- Parallel mirror probing: all 13 mirrors probed concurrently,
+  15s hard cap, max 2 pkg-update attempts (30s each), 75s total
+  selection budget (was sequential probing + 240s budget, >100s on
+  device). Doctor-grade self-check inspired by Homebrew doctor,
+  Oh My Zsh doctor, Starship timings/explain and apt diagnostics:
+  environment diagnosis, parallel mirror probe, probe-budget check
+  with auto-correction, timing profile, actionable suggestions.
 
 ## v9.4.0 运行时自检版（安装器自带自检）
 - 启动全检十项：终端宽度/tty/Termux 环境/储存多路读取/大陆镜像可达

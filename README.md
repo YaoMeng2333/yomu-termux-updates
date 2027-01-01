@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.4.0 运行时自检版 / Runtime Self-Check · Latest
+## v9.5.0 并行选源·自检天花板版 / Parallel Mirrors + Doctor Self-Check · Latest
+
+选源并行化根治真机超 100 秒：13 镜像并发测速选最快，总时限 15 秒封顶，最多试 2 源（每源 30 秒），全程预算 75 秒。自检抄大佬 doctor（Homebrew doctor/Oh My Zsh doctor/Starship timings/apt 诊断）：环境诊断、并行镜像探测、选源预算自动纠偏、性能剖析、定位建议。Parallel probing of all 13 mirrors (15s cap, 75s total budget) and doctor-grade self-check with environment diagnosis, budget auto-correction, timing profile and suggestions.
+
+## v9.4.0 运行时自检版 / Runtime Self-Check
 
 安装器自带自检：启动全检十项（终端宽度/tty/储存多路/大陆镜像可达/锁残留/孤儿进程/dpkg 状态/配置完整性/脚本语法/版本一致），异常自动修复（失效锁回收/.zshenv PATH 补齐/dpkg 半配置修复）或降级（窄屏短文案/非 tty 关仪式/离线继续/储存守卫），绝不整停；阶段间轻检一行汇总；中文命令「安装器自检」随时可跑，结果落盘 selfcheck-latest.txt。Runtime self-check: 10-point startup check, auto-repair or degradation, per-stage light checks, 安装器自检 anytime, results persisted.
 
