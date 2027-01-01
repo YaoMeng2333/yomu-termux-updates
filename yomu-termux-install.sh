@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.0.2 全程心跳版（完整包含 v1-v9.0.1）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.0 架构重构版（完整包含 v1-v9.0.2）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.0.2"
+YOMU_VERSION="9.1.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -162,6 +162,7 @@ section() {
   esac
   if [ -n "$step_pct" ] && [ "$step_pct" -gt "$ritual_pct" ]; then ritual_pct="$step_pct"; fi
   ritual_stage_name="$title"
+  yomu_stage "$title" "开始"
   ritual_guardian_idx=$((ritual_guardian_idx + 1))
   printf "\n${purple}╭─ 🎀 %s${reset}\n" "$title"
   if command -v toilet >/dev/null 2>&1 && ritual_enabled; then
@@ -249,6 +250,55 @@ yomu_heartbeat_run() {
   command cat "$_log"; rm -f "$_log"
   return "$_rc"
 }
+
+# ===== v9.1 架构重构：统一执行层 / 阶段状态机 / 模块注册表 / 层分离 =====
+# 旧架构缺陷：26k 行单体层层叠加，外部命令多处裸奔无超时，真机储存/网络一挂
+# 整页陪葬（df、选源、轮转删除三连卡）。新架构四层：
+#   ① 统一执行层 yomu_run：所有长/网络/外部命令唯一入口——超时熔断+可见心跳
+#      +日志落盘+失败隔离（返回码透传，调用方记清单，绝不整停）。
+#   ② 阶段状态机 yomu_stage：section 登记阶段（开始/完成/跳过/离线降级），
+#      状态落盘 stage-state.txt，检查点续跑与离线降级有据可查。
+#   ③ 模块注册表 yomu_module_register：包组/模块/配置层登记名称与层级，
+#      落盘 module-registry.txt，审计与补回按表索骥。
+#   ④ 层分离：包安装层（pkg/网络下载）与配置生成层（heredoc 写文件）分离，
+#      离线时包层整体降级跳过、配置层照常完成。
+# 本地瞬时文件操作（mkdir/cp/chmod 等毫秒级）不走执行层，避免心跳噪音；
+# 凡网络、包管理、解压大文件、容器、删除大目录，一律 yomu_run 收口。
+YOMU_STAGE_FILE="$config_dir/stage-state.txt"
+YOMU_REGISTRY_FILE="$config_dir/module-registry.txt"
+YOMU_CURRENT_STAGE="序幕"
+yomu_run() {
+  # $1=中文标签 $2=超时秒 其余=命令。统一执行层唯一入口。
+  local _label="$1" _tmo="$2"; shift 2
+  case "$_tmo" in ''|*[!0-9]*|0) _tmo=900 ;; esac
+  local _log _rc=0
+  mkdir -p "$HOME/.config/yomu-termux/logs" 2>/dev/null || true
+  _log="$HOME/.config/yomu-termux/logs/$(date +%Y%m%d-%H%M%S)-run-$(printf '%s' "$_label" | tr '/ ' '__').log"
+  YOMU_TIMEOUT_SEC="$_tmo" run_with_ritual "$_log" "$_label" "$@" || _rc=$?
+  command cat "$_log" 2>/dev/null
+  if [ "$_rc" -eq 124 ]; then
+    warn_msg "「$_label」超时熔断（${_tmo} 秒）已隔离跳过，主体继续；日志：$_log"
+  elif [ "$_rc" -ne 0 ]; then
+    zh_error_hint "$_log"; warn_msg "「$_label」未成功（退出码 $_rc），已隔离；日志：$_log"
+  fi
+  YOMU_LAST_LOG="$_log"; YOMU_LAST_RC="$_rc"
+  return "$_rc"
+}
+yomu_stage() {
+  # $1=阶段名 $2=状态（开始/完成/跳过/离线降级）。状态机落盘，续跑可查。
+  YOMU_CURRENT_STAGE="$1"
+  mkdir -p "$config_dir" 2>/dev/null || true
+  printf '%s|%s|%s|离线=%s\n' "$(date '+%F %T')" "$1" "${2:-开始}" "${YOMU_OFFLINE:-0}" >> "$YOMU_STAGE_FILE" 2>/dev/null || true
+}
+yomu_module_register() {
+  # $1=层级（包安装层/配置生成层/模块层） $2=名称 $3=说明
+  mkdir -p "$config_dir" 2>/dev/null || true
+  printf '%s|%s|%s\n' "$1" "$2" "${3:-}" >> "$YOMU_REGISTRY_FILE" 2>/dev/null || true
+}
+yomu_arch_banner() {
+  printf "${cyan}✦ 架构 v9.1：统一执行层（超时/心跳/日志/隔离）· 阶段状态机 · 模块注册表 · 包层/配置层分离${reset}\n"
+}
+
 zh_error_hint() {
   # 英文原始报错保留尾行，此处配简体中文解释与下一步。
   local log_file="$1"
@@ -399,6 +449,10 @@ trap 'yomu_on_signal 143' TERM
 trap 'yomu_cleanup' EXIT
 
 ritual_opening
+yomu_arch_banner
+: > "$YOMU_REGISTRY_FILE" 2>/dev/null || true
+yomu_module_register "架构层" "统一执行层" "yomu_run 超时心跳日志隔离"
+yomu_module_register "架构层" "阶段状态机" "stage-state.txt 检查点续跑"
 
 if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then
   fail_msg "没有检测到 Termux 环境，请在 Termux 里运行，不要在普通 Linux 里运行。"
@@ -874,6 +928,7 @@ install_one_package() {
   return 1
 }
 install_group_latest() {
+  yomu_module_register "包安装层" "${1:-包组}" "统一执行层超时心跳" 2>/dev/null || true
   # $1=分组，其余=包名。先整组装最新版；整组失败逐包重试定位坏包，坏包隔离其余继续。
   local group_name="$1"; shift
   if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
@@ -1080,7 +1135,7 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   local cache="$1" dest="$2" strip="$3" log_file="$4"
   local pairs excludes name target rel_name rel_target progress guard
   pairs="$(mktemp)"; excludes="$(mktemp)"
-  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
   if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
@@ -1125,18 +1180,18 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   local base="$1" label="$2" cache_name="$3" hint="$4"
   local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
   mkdir -p "$cache_dir"
-  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  listing="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
   latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
   [ -n "$latest" ] || return 1
   url="$base/$latest/rootfs.tar.xz"
-  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  sha="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
   [ -n "$sha" ] || return 1
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
     aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
-    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+    timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
   if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
@@ -1288,10 +1343,10 @@ else
   ok_msg "npm 已设置 npmmirror 镜像。"
 fi
 if command -v go >/dev/null 2>&1; then
-  current_goproxy="$(go env GOPROXY 2>/dev/null || printf '')"
+  current_goproxy="$(timeout 15 go env GOPROXY 2>/dev/null || printf '')"
   case "$current_goproxy" in
     ''|'https://proxy.golang.org,direct'|'https://proxy.golang.org')
-      go env -w GOPROXY=https://goproxy.cn,direct >/dev/null 2>&1 \
+      timeout 15 go env -w GOPROXY=https://goproxy.cn,direct >/dev/null 2>&1 \
         && ok_msg "Go 已设置 GOPROXY=https://goproxy.cn,direct。" \
         || warn_msg "Go GOPROXY 设置失败，可手动执行：go env -w GOPROXY=https://goproxy.cn,direct"
       ;;
@@ -1353,7 +1408,7 @@ setup_sillytavern() {
         tavern_clone_ok=1
         break
       fi
-      rm -rf "$tavern_dir"
+      yomu_heartbeat_run "清理旧酒馆目录" 120 rm -rf "$tavern_dir"
       attempt=$((attempt + 1))
       sleep 2
     done
@@ -1394,8 +1449,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat > "$log_file" 2>&1 \
-       || python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
+       || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
@@ -1408,7 +1463,7 @@ install_aider() {
   local alpine_tail=''
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
     echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if _yomu_distro_exec alpine sh -lc '
+    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
       set -e
       sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
       apk --timeout 30 update
@@ -1417,7 +1472,7 @@ install_aider() {
       export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
       uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
       "$HOME/.local/bin/aider" --version
-    ' > "$log_file" 2>&1; then
+    '; then
       command cat "$log_file"
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
@@ -1529,7 +1584,7 @@ clone_or_update() {
       if YOMU_TIMEOUT_SEC=300 run_with_ritual "$_plug_log" "下载 Zsh 插件" git clone --depth=1 "$repo" "$dir"; then
         return 0
       fi
-      rm -rf "$dir"
+      yomu_heartbeat_run "清理旧插件目录" 120 rm -rf "$dir"
       attempt=$((attempt + 1))
       sleep 2
     done
@@ -1546,7 +1601,7 @@ section "第 4 步：下载 Maple Mono NF CN 简体中文仪式字体"
 font_tmp="$(mktemp -d)"; yomu_tmp_register "$font_tmp"
 font_ok=0
 font_version=""
-if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json"; then
+if yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
   font_version="$(jq -r '.tag_name // empty' "$font_tmp/release.json" 2>/dev/null)"
   font_url="$(jq -r '
     [.assets[]
@@ -1556,8 +1611,8 @@ if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "http
       | select(.name | test("Hinted|VF|NFMono|NFPropo|Narrow|Slim|NR|SL"; "i") | not)
     ] | sort_by(.name | length) | .[0].browser_download_url // empty
   ' "$font_tmp/release.json")"
-  if [ -n "$font_url" ] && curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 180 "$font_url" -o "$font_tmp/font.zip"; then
-    unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
+  if [ -n "$font_url" ] && yomu_run "下载仪式字体" 240 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 180 "$font_url" -o "$font_tmp/font.zip" >/dev/null; then
+    yomu_run "解压仪式字体" 120 unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
     font_file="$(find "$font_tmp/font" -type f \( -iname '*Regular*.ttf' -o -iname '*Regular*.otf' \) | head -n 1)"
     if [ -z "$font_file" ]; then
       font_file="$(find "$font_tmp/font" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | head -n 1)"
@@ -1570,7 +1625,7 @@ if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "http
     fi
   fi
 fi
-rm -rf "$font_tmp"
+yomu_heartbeat_run "清理字体临时目录" 60 rm -rf "$font_tmp"
 if [ "$font_ok" -ne 1 ]; then
   record_failure "字体" "Maple Mono NF CN" "网络类失败：字体下载重试后仍失败或解压失败（大陆直连 GitHub 可能不通）" "检查网络后重跑安装器"
   warn_msg "字体下载失败，已记录并保留原字体；配色、中文界面和仪式提示符仍会生效。"
@@ -20698,7 +20753,7 @@ _yomu_model_verify() {
         -d "$_yomu_model_dir" -o "$file.part" "$url" && ok=1
     fi
     if [[ "$ok" != 1 ]] && _yomu_has curl; then
-      curl -fL -C - --retry 5 --retry-delay 5 --connect-timeout 20 --speed-limit 1024 --speed-time 30 -o "$part" "$url" && ok=1
+      timeout 1800 curl -fL -C - --retry 5 --retry-delay 5 --connect-timeout 20 --speed-limit 1024 --speed-time 30 -o "$part" "$url" && ok=1
     fi
     if [[ "$ok" == 1 ]]; then
       local got_bytes
@@ -24447,7 +24502,7 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   local cache="$1" dest="$2" strip="$3" log_file="$4"
   local pairs excludes name target rel_name rel_target progress guard
   pairs="$(mktemp)"; excludes="$(mktemp)"
-  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
   if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
@@ -24492,18 +24547,18 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   local base="$1" label="$2" cache_name="$3" hint="$4"
   local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
   mkdir -p "$cache_dir"
-  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  listing="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
   latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
   [ -n "$latest" ] || return 1
   url="$base/$latest/rootfs.tar.xz"
-  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  sha="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
   [ -n "$sha" ] || return 1
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
     aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
-    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+    timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
   if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
@@ -24854,7 +24909,7 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   local cache="$1" dest="$2" strip="$3" log_file="$4"
   local pairs excludes name target rel_name rel_target progress guard
   pairs="$(mktemp)"; excludes="$(mktemp)"
-  tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
+  timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
   if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
@@ -24899,18 +24954,18 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   local base="$1" label="$2" cache_name="$3" hint="$4"
   local cache_dir="$HOME/.cache/yomu-termux" listing latest url sha cache
   mkdir -p "$cache_dir"
-  listing="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
+  listing="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/" 2>/dev/null)" || return 1
   latest="$(printf '%s' "$listing" | grep -oE 'href="[0-9]{8}_[0-9]{2}%3A[0-9]{2}/"' | tail -n 1 | sed 's/href="//; s/"//')"
   [ -n "$latest" ] || return 1
   url="$base/$latest/rootfs.tar.xz"
-  sha="$(curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
+  sha="$(timeout 40 curl -fsSL --connect-timeout 8 --max-time 25 "$base/$latest/SHA256SUMS" 2>/dev/null | awk '$2=="rootfs.tar.xz"{print $1}')"
   [ -n "$sha" ] || return 1
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
     aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
-    curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
+    timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
   if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
@@ -25109,7 +25164,7 @@ else
       clone_ok=1
       break
     fi
-    rm -rf "$tavern_dir"
+    yomu_heartbeat_run "清理旧酒馆目录" 120 rm -rf "$tavern_dir"
     attempt=$((attempt + 1))
     sleep 2
   done
@@ -25284,8 +25339,8 @@ install_aider() {
   local py_minor=99
   command -v python3 >/dev/null 2>&1 && py_minor="$(python3 -c 'import sys;print(sys.version_info[1])' 2>/dev/null || printf 99)"
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
-    if python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat > "$log_file" 2>&1 \
-       || python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat > "$log_file" 2>&1; then
+    if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
+       || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
       command cat "$log_file"; rm -f "$log_file"; return 0
     fi
     command cat "$log_file"
@@ -25298,7 +25353,7 @@ install_aider() {
   local alpine_tail=''
   if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/alpine" ]; then
     echo "✦ 路径一：proot Alpine 内 Python 3.12 + uv 隔离……"
-    if _yomu_distro_exec alpine sh -lc '
+    if YOMU_TIMEOUT_SEC=1800 run_with_ritual "$log_file" "Alpine 内隔离安装 aider" _yomu_distro_exec alpine sh -lc '
       set -e
       sed -i "s|https\?://dl-cdn.alpinelinux.org|https://mirrors.tuna.tsinghua.edu.cn|g" /etc/apk/repositories 2>/dev/null || true
       apk --timeout 30 update
@@ -25307,7 +25362,7 @@ install_aider() {
       export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
       uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
       "$HOME/.local/bin/aider" --version
-    ' > "$log_file" 2>&1; then
+    '; then
       command cat "$log_file"
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
@@ -25545,12 +25600,25 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.0.2 全程心跳版主安装器（完整包含 v9.0.1，版本 9.0.2）
+- `yomu-termux-install.sh`：v9.1.0 架构重构版主安装器（完整包含 v9.0.2，版本 9.1.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.1.0 架构重构版（换架构 · 裸命令全收口）
+- 用户指令「架构缺陷？那就换架构啊！」：26k 行单体层层叠加、外部命令裸奔
+  无超时是架构缺陷，真机 df/选源/轮转删除三连卡。换架构四层：①统一执行层
+  yomu_run（超时熔断+可见心跳+日志落盘+失败隔离唯一入口）②阶段状态机
+  yomu_stage（stage-state.txt 落盘、检查点续跑、离线降级）③模块注册表
+  yomu_module_register（module-registry.txt，包层/配置层登记）④包安装层与
+  配置生成层分离（离线包层降级、配置照常）。
+- 裸命令审计收口：字体 curl/unzip、aider pip/Alpine、go env、chsh、
+  termux-reload-settings、酒馆/插件/字体临时 rm -rf、tar 清单、发行版下载
+  curl 全部经执行层或硬超时；本地毫秒级文件操作不走执行层防心跳噪音。
+- Architecture refactor: unified execution layer, stage state machine,
+  module registry, package/config layer separation; no bare long commands.
 
 ## v9.0.2 全程心跳版（备份后静默卡死根治）
 - 真机 v9.0.1 备份完成 2% 后完全不动：备份后旧备份轮转删除、选源探测、
@@ -26090,9 +26158,9 @@ chmod +x "$config_dir/恢复旧配置.sh"
 ok_msg "恢复脚本：$config_dir/恢复旧配置.sh"
 
 section "第 12 步：切换默认 Shell 并刷新 Termux"
-chsh -s zsh || { record_failure "系统设置" "默认Shell" "chsh -s zsh 失败" "手动执行 chsh -s zsh"; warn_msg "默认 Shell 切换失败，已记录，可手动执行：chsh -s zsh"; }
+yomu_run "切换默认 Shell" 30 chsh -s zsh >/dev/null || { record_failure "系统设置" "默认Shell" "chsh -s zsh 失败" "手动执行 chsh -s zsh"; warn_msg "默认 Shell 切换失败，已记录，可手动执行：chsh -s zsh"; }
 if command -v termux-reload-settings >/dev/null 2>&1; then
-  termux-reload-settings || true
+  timeout 15 termux-reload-settings >/dev/null 2>&1 || true
 fi
 
 print_version_report

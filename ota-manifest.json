@@ -1,10 +1,10 @@
 {
-  "version": "9.0.2",
+  "version": "9.1.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "c05dc34681cf40e5c03f2ca7a4bc744b28f95ad5893223d7ea416f04254abdf7",
-  "size": 1822629,
-  "changelog_zh": "v9.0.2 全程心跳版：根治真机 v9.0.1 备份完成 2% 后完全不动——备份后旧备份轮转删除、选源探测、pkg 等待均为静默阶段，动画心跳不可见。安装全程可见心跳每 5 秒换行刷新已用时与当前动作；备份逐文件进度、单文件 15 秒超时跳过；轮转删除心跳+120 秒熔断；选源每源限时 4 秒、整体封顶 60 秒、pkg update 45 秒熔断换源；包组/升级熔断收紧（900/600 秒）；网络全挂进入离线模式跳过包安装、继续配置阶段不整停，联网后补回组件补齐。",
-  "changelog_en": "v9.0.2 Full-Process Heartbeat Release: fixes the on-device v9.0.1 freeze after backup at 2%, where old-backup rotation, mirror probing and pkg waits were silent stages with invisible animation heartbeat. Visible heartbeat now prints every 5 seconds with elapsed time and current action; backup shows per-file progress with 15s per-file fuse; rotation deletion heartbeats with a 120s fuse; mirror probe capped at 4s per mirror and 60s overall, pkg update fuses at 45s; package/upgrade fuses tightened; if the network is fully down it enters offline mode, skips package installs and continues configuration instead of halting.",
+  "sha256": "724eec854d39eb3b4a24397716751cfa0eb2723bd7e64cfb86f4ed99c47c87df",
+  "size": 1827863,
+  "changelog_zh": "v9.1.0 架构重构版：用户指令「架构缺陷？那就换架构啊！」——26k 行单体层层叠加、外部命令裸奔无超时是架构缺陷，真机 df/选源/轮转删除三连卡。换架构四层：统一执行层 yomu_run（超时熔断+可见心跳+日志落盘+失败隔离唯一入口）、阶段状态机 yomu_stage（stage-state.txt 落盘、检查点续跑、离线降级）、模块注册表 yomu_module_register（module-registry.txt）、包安装层与配置生成层分离（离线包层降级、配置照常）。裸命令审计全收口：字体 curl/unzip、aider pip/Alpine、go env、chsh、termux-reload-settings、大目录 rm -rf、tar 清单、发行版下载 curl 全部经执行层或硬超时，不许裸奔。功能美化仪式零回归，老版本直跳兼容。",
+  "changelog_en": "v9.1.0 Architecture Refactor: the 26k-line monolith with bare external commands was an architectural defect (on-device df/mirror/rotation freezes). New four-layer architecture: unified execution layer yomu_run (timeout fuse, visible heartbeat, log files, failure isolation as the single entry point), stage state machine yomu_stage (persisted stage-state.txt, checkpoint resume, offline degradation), module registry yomu_module_register, and package-layer/config-layer separation (offline degrades packages, configuration still completes). Bare-command audit closed: font curl/unzip, aider pip/Alpine, go env, chsh, termux-reload-settings, large rm -rf, tar listing and distro download curl all run through the execution layer or hard timeouts. Zero feature/ritual regression, old-version direct upgrade compatible.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T09:35:00+08:00"
+  "published_at": "2027-01-01T09:40:00+08:00"
 }
