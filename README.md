@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v8.5.0 基础审计版 / Basics Audit Edition · Latest
+## v8.6.0 天花板全吸收版 / Ceiling Full-Absorption Edition · Latest
+
+功能美化双抄：提示符分段、补全菜单、历史、智能跳转、fzf 预览、Git 状态、TUI 总菜单、快捷键、会话恢复、缩写、direnv 全量落地；美化主题一键同步全终端四主题、动画节奏四档。许可证合规，下一轮清单诚实保留。Features and beautification both absorbed; one-command theme sync; license-compliant with an honest next-round list.
+
+## v8.5.0 基础审计版 / Basics Audit Edition
 
 对照社区刚需清单逐项审计，新增「基础审计」实测齐全/待补/缺失；补齐额外按键三档、中文输入排查、剪贴板读写、解压/压缩、包管理、环境变量、别名管理、进程管理、定时任务、字体切换、配色四预设、Git菜单。许可证合规借鉴天花板：GPL 项目只学设计零拷贝，MIT/ISC 借鉴做法第一方原创。Item-by-item essentials audit with a real 基础审计 self-test; filled gaps across extra keys, Chinese input, clipboard, archives, packages, env vars, aliases, processes, cron, fonts, colors and Git. License-compliant: GPL projects design-only, MIT/ISC practices reimplemented first-party.
 
