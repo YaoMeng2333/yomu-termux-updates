@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.0 架构重构版（完整包含 v1-v9.0.2）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.1.1 剩余储存多路读取版（完整包含 v1-v9.1.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.1.0"
+YOMU_VERSION="9.1.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -94,26 +94,76 @@ ritual_eye_art() {
   esac
 }
 ritual_free_space() {
-  # v9.0.1 根治序言卡死：df 在真机储存层可能挂起，裸 df 无超时曾让仪表盘
-  # （序言后第一步）无限等待。强制 timeout 2 秒 + 文件缓存 15 秒（本函数在
-  # 命令替换子 shell 中运行，变量缓存会丢失，故用文件；心跳帧不反复 df），
-  # 读不到返回上次已知值或 0，仪表盘显示「未知」不假报 0.0GB，绝不阻塞安装。
-  local kb now cache_file cached_kb cached_epoch
+  # v9.1.1 剩余储存多路读取根治：真机 df 超时曾只显示「未知」。现在五路并行
+  # 兜底、任一成功显示真实数值，全失败才未知：①stat -f（statvfs 系统调用，
+  # 不经 df 挂载表扫描）②python os.statvfs ③df 不同路径（HOME/PREFIX/共享
+  # 储存/根）④/proc/mounts 定位挂载点+stat ⑤termux-api/termux-info 兜底解析。
+  # 每路 timeout 1 秒封顶，stat 优先故 df 挂起时根本走不到 df；正值才写
+  # 15 秒文件缓存（旧版把 0 也缓存 15 秒，仪表盘连报未知，一并根治）。
+  local kb=0 now cache_file cached_kb cached_epoch _p _ab _bs
   cache_file="${config_dir:-$HOME/.config/yomu-termux}/.free-kb-cache"
   now="$(date +%s)"
+  cached_kb=0
   if [ -f "$cache_file" ]; then
     read -r cached_epoch cached_kb < "$cache_file" 2>/dev/null || true
     case "${cached_epoch:-}" in ''|*[!0-9]*) cached_epoch=0 ;; esac
     case "${cached_kb:-}" in ''|*[!0-9]*) cached_kb=0 ;; esac
-    if [ $((now - cached_epoch)) -lt 15 ]; then printf '%s' "$cached_kb"; return 0; fi
-  else
-    cached_kb=0
+    if [ "$cached_kb" -gt 0 ] && [ $((now - cached_epoch)) -lt 15 ]; then printf '%s' "$cached_kb"; return 0; fi
   fi
-  kb="$(timeout 2 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
-  case "$kb" in ''|*[!0-9]*) kb="${cached_kb:-0}" ;; esac
-  mkdir -p "$(dirname "$cache_file")" 2>/dev/null || true
-  printf '%s %s\n' "$now" "$kb" > "$cache_file" 2>/dev/null || true
-  printf '%s' "$kb"
+  # ① stat -f：%a 可用块数 × %S 块大小（GNU coreutils，Termux 自带）
+  for _p in "$HOME" "${PREFIX:-/data/data/com.termux/files/usr}" /storage/emulated/0 /sdcard /; do
+    [ -d "$_p" ] || continue
+    read -r _ab _bs <<EOF_STAT
+$(timeout 1 stat -f -c '%a %S' "$_p" 2>/dev/null)
+EOF_STAT
+    case "${_ab:-}" in ''|*[!0-9]*) continue ;; esac
+    case "${_bs:-}" in ''|*[!0-9]*|0) continue ;; esac
+    kb=$(( _ab * _bs / 1024 ))
+    [ "$kb" -gt 0 ] && break
+  done
+  # ② python os.statvfs（python 已装时；未装静默跳过）
+  if [ "$kb" -le 0 ] && command -v python3 >/dev/null 2>&1; then
+    kb="$(timeout 2 python3 -c 'import os,sys
+for p in sys.argv[1:]:
+    try:
+        v=os.statvfs(p); print(v.f_bavail*v.f_frsize//1024); break
+    except Exception: pass' "$HOME" /storage/emulated/0 / 2>/dev/null)"
+    case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+  fi
+  # ③ df 不同路径（单路挂起只耗 1 秒，换路径继续）
+  if [ "$kb" -le 0 ]; then
+    for _p in "$HOME" "${PREFIX:-/data/data/com.termux/files/usr}" /storage/emulated/0 /sdcard /; do
+      [ -d "$_p" ] || continue
+      kb="$(timeout 1 df -Pk "$_p" 2>/dev/null | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print $4}')"
+      case "$kb" in ''|*[!0-9]*) kb=0; continue ;; esac
+      [ "$kb" -gt 0 ] && break
+    done
+  fi
+  # ④ /proc/mounts 定位 HOME 所在挂载点再 stat（挂载表可读时）
+  if [ "$kb" -le 0 ] && [ -r /proc/mounts ]; then
+    _p="$(awk -v h="$HOME" '$2==h || index(h,$2"/")==1 {m=$2} END{print m}' /proc/mounts 2>/dev/null)"
+    if [ -n "${_p:-}" ] && [ -d "$_p" ]; then
+      read -r _ab _bs <<EOF_STAT2
+$(timeout 1 stat -f -c '%a %S' "$_p" 2>/dev/null)
+EOF_STAT2
+      case "${_ab:-}" in ''|*[!0-9]*) _ab=0 ;; esac
+      case "${_bs:-}" in ''|*[!0-9]*|0) _bs=0 ;; esac
+      kb=$(( _ab * _bs / 1024 ))
+    fi
+  fi
+  # ⑤ termux-info 兜底（部分版本输出含储存信息；解析不到静默）
+  if [ "$kb" -le 0 ] && command -v termux-info >/dev/null 2>&1; then
+    kb="$(timeout 2 termux-info 2>/dev/null | awk '/[Aa]vailable|[Ff]ree/ {for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/) {print $i; exit}}')"
+    case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+  fi
+  case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
+  if [ "$kb" -gt 0 ]; then
+    mkdir -p "$(dirname "$cache_file")" 2>/dev/null || true
+    printf '%s %s\n' "$now" "$kb" > "$cache_file" 2>/dev/null || true
+    printf '%s' "$kb"; return 0
+  fi
+  # 全失败：有上次已知正值就显示它（过期也比未知强），否则 0=未知
+  printf '%s' "${cached_kb:-0}"
 }
 ritual_dashboard() {
   # 刚需仪表：真实阶段进度百分比 + 剩余储存 + 已用时/预计剩余 + 当前源。特效不遮挡。
@@ -139,7 +189,7 @@ ritual_dashboard() {
       $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta" \
       "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
   else
-    printf "${space_color}💾 设备剩余储存：未知（读取超时，已跳过不阻塞）${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
+    printf "${space_color}💾 设备剩余储存：未知（五路读取全失败，已跳过不阻塞）${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
       $((elapsed / 60)) $((elapsed % 60)) "$eta" \
       "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
   fi
@@ -573,6 +623,7 @@ _prune_old() {
     fi
   done
 }
+printf '✦ 心跳：清理旧备份中（每份删除有心跳与 120 秒熔断，慢存储也不会静默卡死）\n'
 _prune_old 5 "$HOME"/.yomu-termux-backup-*
 _prune_old 3 "$config_dir"/ota-backup/*
 
@@ -983,7 +1034,7 @@ install_optional_group() {
   install_group_latest "$group_name" "$@"
 }
 refresh_avail_gb() {
-  avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  avail_kb="$(ritual_free_space)"
   case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
   avail_gb=$(( avail_kb / 1024 / 1024 ))
 }
@@ -1003,6 +1054,7 @@ install_tier_group() {
 }
 
 section "第 2 步：自动选源、预检全量升级并安装核心仪式组件"
+printf "${cyan}✦ 心跳：备份阶段完成，开始自动选源（每源限时 4 秒、整体封顶 60 秒，全挂离线继续）${reset}\n"
 if ! select_mirror_and_update; then
   warn_msg "镜像自动选源失败，已记录；进入离线模式跳过包安装，配置照常写入，不整停。联网后「补回组件」补齐。"
 fi
@@ -1018,7 +1070,7 @@ ok_msg "核心仪式组件处理完成（失败包已隔离记录，配置继续
 
 # 上限层可选包：只用已核实存在于 Termux 官方源（termux-main）的包名，分组失败隔离。
 # 存储空间检查：重型层按可用空间决定是否默认执行，空间不足只跳过重型层并给出模块入口。
-avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+avail_kb="$(ritual_free_space)"
 case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
 avail_gb=$(( avail_kb / 1024 / 1024 ))
 printf "${cyan}存储检查：可用约 %s GB（v8 全装预计新增占用约 8–16 GB，含开发/AI/数据库/X11桌面全家桶/TUR/多发行版；重型组按空间分档）${reset}\n" "$avail_gb"
@@ -1443,7 +1495,7 @@ setup_sillytavern
 
 # ===== v7 AI 编程代理全面最新：aider 每次升级到最新；已装 npm 全局代理升 @latest =====
 # Claude Code/Codex/Gemini CLI/opencode 需账号或境外网络，只给一键模块与说明，绝不预置密钥。
-if [ "$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')" -ge 2097152 ] 2>/dev/null; then
+if [ "$(ritual_free_space)" -ge 2097152 ] 2>/dev/null; then
 
 # v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
 # 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
@@ -18436,7 +18488,7 @@ alias reload='exec zsh'
 查找文件() { fd "$@"; }
 查找文字() { rg -n --hidden --glob '!.git/*' "$@"; }
 系统信息() { _yomu_home; }
-存储信息() { df -h; }
+存储信息() { timeout 3 df -h || stat -f "$HOME"; }
 网络地址() { ip -brief address; }
 当前时间() { date '+%Y年%m月%d日 %H:%M:%S %A'; }
 回到家目录() { cd "$HOME"; }
@@ -18713,7 +18765,22 @@ _yomu_home_greeting() {
 # v8.2.4 首页数据根治（真机样本）：df 长路径折行、sysfs 电池路径差异、
 # ip 输出差异、/proc/uptime 不可读，全部多路解析兜底，绝不显示假 0。
 _yomu_df_store() {
-  local out=''
+  local out='' _ab _bs _tb
+  # v9.1.1 多路读取：stat -f 先行（df 挂起时仍有真实数值），python 兜底，df 最后
+  read -r _ab _tb _bs <<<"$(timeout 1 stat -f -c '%a %b %S' "$HOME" 2>/dev/null)"
+  case "${_ab:-}" in ''|*[!0-9]*) _ab=0 ;; esac
+  case "${_tb:-}" in ''|*[!0-9]*) _tb=0 ;; esac
+  case "${_bs:-}" in ''|*[!0-9]*|0) _bs=0 ;; esac
+  if (( _ab > 0 && _tb > 0 && _bs > 0 )); then
+    awk -v a="$_ab" -v t="$_tb" -v b="$_bs" 'BEGIN{printf "剩余 %.1f GB / 共 %.1f GB", a*b/1073741824, t*b/1073741824}'
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    out="$(timeout 1 python3 -c 'import os
+v=os.statvfs(os.path.expanduser("~"))
+print("剩余 %.1f GB / 共 %.1f GB" % (v.f_bavail*v.f_frsize/1073741824, v.f_blocks*v.f_frsize/1073741824))' 2>/dev/null)"
+    [[ -n "$out" ]] && { echo "$out"; return 0; }
+  fi
   # df -P 强制单行；解析兼容折行（数字行 5 字段）与标准 6 字段
   out="$(timeout 1 df -Pk "$HOME" 2>/dev/null | awk '
     NR>1 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ { t=$2; a=$4 }
@@ -20738,7 +20805,7 @@ _yomu_model_verify() {
     return 0
   fi
   local avail_kb need_kb
-  avail_kb=$(df -Pk "$HOME" | awk 'NR==2 {print $4}')
+  avail_kb=$(timeout 1 stat -f -c "%a %S" "$HOME" 2>/dev/null | awk '{print $1*$2/1024}'); case "$avail_kb" in ''|*[!0-9]*) avail_kb=$(timeout 2 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}');; esac
   need_kb=$(( bytes / 1024 + 524288 ))
   if [[ -n "$avail_kb" && "$avail_kb" -lt "$need_kb" ]]; then
     echo "⚠ 可用空间不足：需要约 $(( need_kb / 1024 ))MB（含余量），当前约 $(( avail_kb / 1024 ))MB。清出空间后重跑「下载模型 $tier」。"
@@ -21583,7 +21650,7 @@ _yomu_addon_state() {
   fi
   echo '— 空间 —'
   local avail_kb avail_gb
-  avail_kb="$(df -k "$HOME" 2>/dev/null | tail -n 1 | awk '{print $4}')"
+  avail_kb="$(timeout 1 stat -f -c '%a %S' "$HOME" 2>/dev/null | awk '{print $1*$2/1024}')"; case "$avail_kb" in ''|*[!0-9]*) avail_kb="$(timeout 2 df -k "$HOME" 2>/dev/null | tail -n 1 | awk '{print $4}')";; esac
   avail_gb=$(( ${avail_kb:-0} / 1024 / 1024 ))
   if [ "$avail_gb" -ge 5 ]; then
     _yomu_line ✓ "剩余空间约 ${avail_gb}GB"
@@ -21727,7 +21794,7 @@ _yomu_addon_state() {
   local prefix_size home_size avail_kb
   prefix_size="$(du -sh "${PREFIX:-/data/data/com.termux/files/usr}" 2>/dev/null | cut -f1)"
   home_size="$(du -sh "$HOME" 2>/dev/null | cut -f1)"
-  avail_kb="$(df -k "$dest_base" 2>/dev/null | tail -n 1 | awk '{print $4}')"
+  avail_kb="$(timeout 1 stat -f -c '%a %S' "$dest_base" 2>/dev/null | awk '{print $1*$2/1024}')"; case "$avail_kb" in ''|*[!0-9]*) avail_kb="$(timeout 2 df -k "$dest_base" 2>/dev/null | tail -n 1 | awk '{print $4}')";; esac
   echo "  PREFIX 约 $prefix_size · HOME 约 $home_size · 目标剩余约 $(( ${avail_kb:-0} / 1024 / 1024 ))GB"
   echo '  压缩后通常明显小于原大小，但空间紧时请先「空间监控」清理；备份中途空间耗尽会失败隔离、不损坏现有数据。'
   local ans; printf '备份到 %s？输入 y 继续，其它取消：' "$dest"; read -r ans
@@ -21940,7 +22007,7 @@ SSH体检() {
 }
 空间监控() {
   echo '🪐🎀 空间监控（大目录排行 + 清理建议，只看不删）'
-  df -h "$HOME" 2>/dev/null
+  timeout 3 df -h "$HOME" 2>/dev/null || stat -f "$HOME" 2>/dev/null
   echo '— HOME 一级大目录排行（包多/文件多时需等一会儿）—'
   du -sh "$HOME"/*(N) "$HOME"/.cache "$HOME"/.local "$HOME"/.config 2>/dev/null | sort -rh | head -n 15
   echo '— 常见大户 —'
@@ -21996,7 +22063,7 @@ SSH体检() {
     echo "导出时间：$(date '+%F %T')"
     echo "星云终端版本：$(_yomu_current_version 2>/dev/null || echo '?')"
     echo "设备：$(getprop ro.product.model 2>/dev/null || echo '未知') / Android $(getprop ro.build.version.release 2>/dev/null || echo '?')"
-    echo '— 空间 —'; df -h "$HOME" 2>/dev/null
+    echo '— 空间 —'; timeout 3 df -h "$HOME" 2>/dev/null || stat -f "$HOME" 2>/dev/null
     echo '— 软件包数量 —'; dpkg -l 2>/dev/null | grep -c '^ii' || echo '未知'
     echo '— 当前源 —'; _yomu_cat "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null
   } > "$stage/概况.txt"
@@ -25132,7 +25199,7 @@ cat > "$config_dir/安装酒馆.sh" <<'EOF_TAVERN'
 set -u
 tavern_dir="$HOME/SillyTavern"
 echo '🪐🎀 安装 AI 酒馆 SillyTavern（官方 release 分支）……'
-avail_kb="$(timeout 3 df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+avail_kb="$(ritual_free_space)"
 case "$avail_kb" in ''|*[!0-9]*) avail_kb=0 ;; esac
 if [ "$avail_kb" -lt 1048576 ]; then
   echo '✗ 可用空间不足 1GB，清出空间后重试。'
@@ -25605,12 +25672,23 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.1.0 架构重构版主安装器（完整包含 v9.0.2，版本 9.1.0）
+- `yomu-termux-install.sh`：v9.1.1 剩余储存多路读取版主安装器（完整包含 v9.1.0，版本 9.1.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.1.1 剩余储存多路读取版（df 超时不再未知）
+- 用户指令「卡死了！而且把设备剩余储存修复啊」：真机 df 超时仪表盘只显示
+  未知。根治五路读取任一成功显示真实数值、全失败才未知：stat -f
+  （statvfs 不经 df）→ python os.statvfs → df 不同路径 → /proc/mounts
+  挂载点 stat → termux-info；每路 1 秒封顶，stat 优先 df 挂起也无感；
+  正值才缓存（旧版 0 值缓存 15 秒连报未知一并修）。首页储存卡同走多路。
+- 备份后阶段复核：清理旧备份/选源开始均有可见心跳宣告，轮转删除心跳+
+  120 秒熔断、选源每源 4 秒整体 60 秒、全挂离线继续配置不整停。
+- Storage multi-path read (stat/statvfs/df/mounts/termux-info); real value
+  unless every path fails. Post-backup heartbeat/fuse re-verified.
 
 ## v9.1.0 架构重构版（换架构 · 裸命令全收口）
 - 用户指令「架构缺陷？那就换架构啊！」：26k 行单体层层叠加、外部命令裸奔
