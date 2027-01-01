@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.2.1 备份与更新源彻查版（完整包含 v1-v9.2.0）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · v9.3.0 全安装器彻查版（完整包含 v1-v9.2.1）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="9.2.1"
+YOMU_VERSION="9.3.0"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -32,7 +32,7 @@ reset=$'\033[0m'
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。五邪神仅取剪影意象原创绘制，零拷贝原作图。
 # 强特效只在安装仪式与用户主动触发的深渊/图鉴/巨眼模式；待机默认安稳（v8.0.1 教训）。
 export LANG="${LANG:-zh_CN.UTF-8}" LANGUAGE="${LANGUAGE:-zh_CN:zh:en_US:en}" LC_MESSAGES="${LC_MESSAGES:-zh_CN.UTF-8}"
-ritual_start_epoch="$(date +%s)"
+ritual_start_epoch="$(date +%s)"; ritual_start_sec="$SECONDS"
 ritual_pct=0
 ritual_stage_name="仪式序幕"
 ritual_guardian_idx=0
@@ -97,11 +97,14 @@ sys.stdout.write(out)' "$1" "$_budget" 2>/dev/null && return 0
   fi
   printf 'YOMU …'
 }
-yomu_beat_budget() { local _c; _c="$(yomu_cols)"; printf '%s' $((_c - 1)); }
+yomu_beat_budget() { printf '%s' $(( ${YOMU_COLS_CACHE:-40} - 1 )); }
+# v9.3.0：列数在主进程预热缓存——旧版每次心跳都 $(yomu_cols) 子 shell，
+# 缓存写在子 shell 里丢失，每帧 stty+awk fork（子进程风暴同类缺陷）。
+yomu_cols >/dev/null 2>&1 || true
 yomu_beat_render() {
   # 唯一心跳渲染入口：截断到终端宽度内，\r 原地刷新，绝不换行、绝不折行。
   [ -t 1 ] || return 0
-  local _b; _b="$(yomu_beat_budget)"
+  local _b=$(( ${YOMU_COLS_CACHE:-40} - 1 ))
   # v9.2.1 快路径：字符数×2 不超预算必不折行，免 fork python3（每帧子进程拖卡根源之一）
   if [ $(( ${#1} * 2 )) -le "$_b" ]; then printf '\r\033[K%s' "$1"; return 0; fi
   printf '\r\033[K%s' "$(yomu_fit "$1" "$_b")"
@@ -115,8 +118,8 @@ yomu_beat_release() {
 }
 yomu_beat_interval() {
   # 系统负载守护：负载越高刷新越稀，输出节流不拖卡 Android。
-  local _l=0
-  _l="$(awk '{print int($1)}' /proc/loadavg 2>/dev/null)"
+  local _l=0 _rest=""
+  read -r _l _rest < /proc/loadavg 2>/dev/null; _l="${_l%%.*}"
   case "$_l" in ''|*[!0-9]*) _l=0 ;; esac
   if [ "$_l" -ge 8 ]; then printf '5'; elif [ "$_l" -ge 4 ]; then printf '3'; else printf '2'; fi
 }
@@ -153,7 +156,7 @@ ritual_pause() {
   # 开场总时长封顶 YOMU_RITUAL_MAX_SEC（默认 12 秒），超限跳过剩余动画。
   local _dur="$1" _max="${YOMU_RITUAL_MAX_SEC:-12}" _elapsed _remain
   case "$_max" in ''|*[!0-9]*) _max=12 ;; esac
-  _elapsed=$(( $(date +%s) - ritual_start_epoch ))
+  _elapsed=$(( SECONDS - ${ritual_start_sec:-0} ))
   _remain=$(( _max - _elapsed ))
   if [ "$_remain" -le 0 ]; then ritual_skip=1; return 1; fi
   awk -v d="$_dur" -v r="$_remain" 'BEGIN{exit !(d>r)}' && _dur="$_remain"
@@ -270,9 +273,9 @@ ritual_dashboard() {
   local pct="$ritual_pct" kb gb_tenths elapsed eta bar="" i filled
   kb="$(ritual_free_space)"
   gb_tenths=$(( kb / 1024 / 102 ))  # 0.1GB 单位
-  elapsed=$(( $(date +%s) - ritual_start_epoch ))
-  filled=$(( pct * 24 / 100 ))
-  i=0; while [ "$i" -lt 24 ]; do
+  elapsed=$(( SECONDS - ${ritual_start_sec:-0} ))
+  filled=$(( pct * 12 / 100 ))
+  i=0; while [ "$i" -lt 12 ]; do
     if [ "$i" -lt "$filled" ]; then bar="${bar}✦"; else bar="${bar}·"; fi
     i=$((i + 1))
   done
@@ -283,15 +286,15 @@ ritual_dashboard() {
   local space_color="$cyan"
   [ "$gb_tenths" -lt 80 ] && space_color="$gold"
   [ "$gb_tenths" -lt 30 ] && space_color="$red"
-  printf "${purple}🪐 星轨进度 [%s] %s%% · 阶段：%s${reset}\n" "$bar" "$pct" "$ritual_stage_name"
+  printf "${purple}🪐 [%s] %s%% %s${reset}\n" "$bar" "$pct" "$(yomu_short_stage "$ritual_stage_name")"
   if [ "$kb" -gt 0 ]; then
-    printf "${space_color}💾 设备剩余储存：%s.%s GB${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
-      $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta" \
-      "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
+    printf "${space_color}💾 剩余 %s.%sGB${reset} · %s分%s秒 · %s\n" \
+      $((gb_tenths / 10)) $((gb_tenths % 10)) $((elapsed / 60)) $((elapsed % 60)) "$eta"
+    printf "源：%s · 守护：%s\n" "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
   else
-    printf "${space_color}💾 设备剩余储存：未知（五路读取全失败，已跳过不阻塞）${reset} · 已用时 %s 分 %s 秒 · %s · 当前源：%s · 守护：%s\n" \
-      $((elapsed / 60)) $((elapsed % 60)) "$eta" \
-      "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
+    printf "${space_color}💾 剩余未知（已跳过）${reset} · %s分%s秒 · %s\n" \
+      $((elapsed / 60)) $((elapsed % 60)) "$eta"
+    printf "源：%s · 守护：%s\n" "${selected_mirror_name:-待选源}" "${ritual_god_names[$((ritual_guardian_idx % 5))]}"
   fi
   if [ "$kb" -gt 0 ] && [ "$gb_tenths" -lt 30 ]; then
     warn_msg "剩余储存不足 3GB：重型层将按存储守卫跳过并记入清单，主体继续安装。"
@@ -324,7 +327,7 @@ section() {
   fi
   printf "\n${purple}╭─ 🎀 %s${reset}\n" "$title"
   if command -v toilet >/dev/null 2>&1 && ritual_enabled; then
-    toilet -f future --gay 'YOMU' 2>/dev/null | head -n 3 || true
+    timeout 3 toilet -f future --gay 'YOMU' 2>/dev/null | head -n 3 || true
   fi
   ritual_whisper
   ritual_dashboard
@@ -468,17 +471,17 @@ yomu_arch_banner() {
 zh_error_hint() {
   # 英文原始报错保留尾行，此处配简体中文解释与下一步。
   local log_file="$1"
-  if grep -Eiq '404|not found' "$log_file" 2>/dev/null; then
+  if tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 '404|not found'; then
     warn_msg "中文解释：镜像上找不到该文件（同步滞后或包已下架），将自动换源重试或记入失败清单。"
-  elif grep -Eiq 'temporary failure|name or service|could not resolve' "$log_file" 2>/dev/null; then
+  elif tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 'temporary failure|name or service|could not resolve'; then
     warn_msg "中文解释：域名解析失败，多为网络或 DNS 问题；可运行「网络诊断」排查后「补回组件」。"
-  elif grep -Eiq 'timed out|timeout|connection|unable to connect|failed to fetch' "$log_file" 2>/dev/null; then
+  elif tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 'timed out|timeout|connection|unable to connect|failed to fetch'; then
     warn_msg "中文解释：网络连接失败或超时（大陆网络常见），将换镜像重试，失败记入清单不整停。"
-  elif grep -Eiq 'CANNOT LINK EXECUTABLE|post-installation script' "$log_file" 2>/dev/null; then
+  elif tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 'CANNOT LINK EXECUTABLE|post-installation script'; then
     warn_msg "中文解释：动态库代差导致程序无法启动，将全量升级到同一代后重试。"
-  elif grep -Eiq 'no space left' "$log_file" 2>/dev/null; then
+  elif tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 'no space left'; then
     warn_msg "中文解释：储存空间不足，请清理空间后运行「补回组件」。"
-  elif grep -Eiq 'permission denied' "$log_file" 2>/dev/null; then
+  elif tail -n 200 \"$log_file\" 2>/dev/null | grep -Eiqm1 'permission denied'; then
     warn_msg "中文解释：权限不足，该组件将隔离跳过并记入清单，主体不受影响。"
   else
     warn_msg "中文解释：该步骤未成功，原始报错见上方尾行；已隔离处理，主体继续，事后可用「补回组件」重试。"
@@ -584,10 +587,10 @@ yomu_cleanup() {
     YOMU_WATCHDOG_PID=""
   fi
   printf '\033[?25h%s\n' "$reset"
-  [ -n "$YOMU_CURRENT_LOG" ] && rm -f "$YOMU_CURRENT_LOG"
+  # v9.3.0：中断时保留当前日志供诊断（旧版 cleanup 删日志，失败无据）
   local _tp
   for _tp in "${YOMU_TMP_PATHS[@]:-}"; do
-    [ -n "$_tp" ] && rm -rf "$_tp"
+    case "$_tp" in "$HOME"/*|/tmp/*|"${TMPDIR:-/tmp}"/*) rm -rf "$_tp" ;; esac
   done
   if [ "$YOMU_LOCK_OWNED" -eq 1 ]; then
     rm -rf "$YOMU_LOCK_DIR"
@@ -634,13 +637,18 @@ yomu_watchdog_start() {
     while kill -0 "$_main_pid" 2>/dev/null; do
       sleep 4
       kill -0 "$_main_pid" 2>/dev/null || break
-      [ -f "$_owner" ] && continue
+      if [ -f "$_owner" ]; then
+        _wd_owner_pid="$(cat "$_owner" 2>/dev/null)"
+        case "$_wd_owner_pid" in ''|*[!0-9]*) rm -f "$_owner" 2>/dev/null ;;
+          *) kill -0 "$_wd_owner_pid" 2>/dev/null && continue || rm -f "$_owner" 2>/dev/null ;;
+        esac
+      fi
       _wd_n=$((_wd_n + 1))
       _wd_stage="$(timeout 1 tail -n 1 "$_stage_file" 2>/dev/null | cut -d'|' -f2)"
       if [ -t 1 ]; then
-        yomu_beat_render "${_wd_frames[$((_wd_n % 4))]} $(yomu_short_stage "${_wd_stage:-序幕}") $(( $(date +%s) - _start ))s"
+        yomu_beat_render "${_wd_frames[$((_wd_n % 4))]} $(yomu_short_stage "${_wd_stage:-序幕}") $(( _wd_n * 4 ))s"
       elif [ $((_wd_n % 30)) -eq 0 ]; then
-        printf '✦ %s %ss\n' "$(yomu_short_stage "${_wd_stage:-序幕}")" "$(( $(date +%s) - _start ))"
+        printf '✦ %s %ss\n' "$(yomu_short_stage "${_wd_stage:-序幕}")" "$(( _wd_n * 4 ))"
       fi
     done
   ) &
@@ -663,6 +671,19 @@ if [ -f "$HOME/.zshrc" ] && timeout 3 grep -q "神楽坂妖夢" "$HOME/.zshrc" 2
   ok_msg "检测到现有 Yōmu 配置：将原地升级到刚需体检版 v8.2（完整包含 v1-v8.1），先完整备份，不用卸载、不用先恢复。"
 fi
 
+# v9.3.0 日志/状态轮转：stage-state 与 logs/*.log 旧版只增不减无限膨胀
+if [ -f "$YOMU_STAGE_FILE" ] && [ "$(stat -c %s "$YOMU_STAGE_FILE" 2>/dev/null || echo 0)" -gt 65536 ]; then
+  tail -n 200 "$YOMU_STAGE_FILE" > "$YOMU_STAGE_FILE.tmp" 2>/dev/null && mv "$YOMU_STAGE_FILE.tmp" "$YOMU_STAGE_FILE"
+fi
+mkdir -p "$config_dir/logs" 2>/dev/null || true
+_yomu_log_n=0
+for _lf in $(ls -t "$config_dir/logs"/*.log 2>/dev/null | head -n 200); do
+  _yomu_log_n=$((_yomu_log_n + 1))
+  if [ "$_yomu_log_n" -gt 40 ]; then rm -f "$_lf"; 
+  elif [ "$(stat -c %s "$_lf" 2>/dev/null || echo 0)" -gt 2097152 ]; then
+    tail -c 524288 "$_lf" > "$_lf.rotate" 2>/dev/null && mv "$_lf.rotate" "$_lf"
+  fi
+done
 section "第 1 步：备份当前配置（原地升级前）"
 printf "${cyan}✦ 守护低语：正在备份配置（增量跳过未变化文件，单行进度，备份后自动进入选源）${reset}\n"
 [ -e "$backup_dir" ] && backup_dir="${backup_dir}-$$"
@@ -1035,10 +1056,16 @@ select_mirror_and_update() {
   return 1
 }
 switch_next_mirror() {
-  local total next
+  # v9.3.0：换源总闸——旧版逐个试完全部剩余镜像（每源 45 秒），
+  # 且每个失败包都重来一遍。现：最多试 2 个可达源、总预算 120 秒。
+  local total next _tried=0 _start="$SECONDS" _t _reach
   total="$(wc -l < "$mirror_order_file" | tr -d ' ')"
+  _reach="$(awk '$1 < 999 {n++} END {print n+0}' "$mirror_order_file" 2>/dev/null)"
   next=$((mirror_index + 1))
-  while [ "$next" -le "$total" ]; do
+  while [ "$next" -le "$total" ] && [ "$_tried" -lt 2 ] && [ $((SECONDS - _start)) -lt 120 ]; do
+    _t="$(sed -n "${next}p" "$mirror_order_file" | awk '{print $1}')"
+    if [ "${_reach:-0}" -gt 0 ] && [ "${_t:-999}" = "999" ]; then next=$((next + 1)); continue; fi
+    _tried=$((_tried + 1))
     if try_mirror_at_index "$next"; then
       return 0
     fi
@@ -1100,9 +1127,15 @@ full_upgrade_latest() {
       YOMU_TIMEOUT_SEC=90 run_logged_ritual "更新软件源索引" pkg update -y || { warn_msg "更新软件源索引失败（第 $round 轮），继续尝试升级与修复。"; step_failed=1; }
     fi
     YOMU_TIMEOUT_SEC=900 run_logged_ritual "全量升级软件包" pkg upgrade -y "${apt_keep_opts[@]}" || { warn_msg "全量升级未完全成功（第 $round 轮），继续配置修复。"; step_failed=1; }
-    YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
-    YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
+    # v9.3.0：先查待升级数——旧版无条件跑 dpkg 修复+fix-broken（各 600 秒），
+    # 升级已成功也白等；且全量升级被多处调用时重复网络请求。
     pending="$(pending_upgrade_count)"
+    case "$pending" in ''|*[!0-9]*) pending=999 ;; esac
+    if [ "$pending" -ne 0 ] || [ "$step_failed" -eq 1 ]; then
+      YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复未配置软件包" dpkg --configure -a --force-confold --force-confdef || { warn_msg "仍有未配置软件包（第 $round 轮）。"; step_failed=1; }
+      YOMU_TIMEOUT_SEC=600 run_logged_ritual "修复损坏依赖" apt-get --fix-broken install -y "${apt_keep_opts[@]}" || { warn_msg "损坏依赖修复未完全成功（第 $round 轮）。"; step_failed=1; }
+      pending="$(pending_upgrade_count)"
+    fi
     case "$pending" in ''|*[!0-9]*) pending=0 ;; esac
     if [ "$pending" -eq 0 ]; then
       ok_msg "全量升级完成：待升级包 0 个，已是当前软件源最新同一代。"
@@ -1122,23 +1155,23 @@ print_version_report() {
   section "版本报告（最新前沿核对）"
   local pending pkg_total
   pending="$(pending_upgrade_count)"; case "$pending" in ''|*[!0-9]*) pending='未知' ;; esac
-  pkg_total="$(dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | wc -l | tr -d ' ')"
+  pkg_total="$(timeout 15 dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | wc -l | tr -d ' ')"
   printf '  Yōmu 星云终端：v%s（构建 %s，OTA 持续更新见「OTA检查」）\n' "$YOMU_VERSION" "$YOMU_BUILD_DATE"
   printf '  Termux 软件包：已装 %s 个 · 待升级 %s 个 · 当前源 %s\n' "${pkg_total:-未知}" "$pending" "${selected_mirror_name:-未选定}"
-  printf '  Zsh：%s\n' "$(zsh --version 2>/dev/null || printf '未安装')"
-  printf '  Git：%s\n' "$(git --version 2>/dev/null || printf '未安装')"
-  printf '  Node.js：%s · npm：%s（npm 随 nodejs 包同代，不单独跨代升级防兼容问题）\n' "$(node -v 2>/dev/null || printf '未安装')" "$(npm -v 2>/dev/null || printf '未安装')"
-  printf '  Python：%s\n' "$(python3 --version 2>/dev/null || printf '未安装')"
-  printf '  aider：%s\n' "$(aider --version 2>/dev/null | head -n 1 || printf '未安装')"
+  printf '  Zsh：%s\n' "$(timeout 5 zsh --version 2>/dev/null || printf '未安装')"
+  printf '  Git：%s\n' "$(timeout 5 git --version 2>/dev/null || printf '未安装')"
+  printf '  Node.js：%s · npm：%s（npm 随 nodejs 包同代，不单独跨代升级防兼容问题）\n' "$(timeout 5 node -v 2>/dev/null || printf '未安装')" "$(timeout 10 npm -v 2>/dev/null || printf '未安装')"
+  printf '  Python：%s\n' "$(timeout 5 python3 --version 2>/dev/null || printf '未安装')"
+  printf '  aider：%s\n' "$(timeout 15 aider --version 2>/dev/null | head -n 1 || printf '未安装')"
   if [ -d "$HOME/SillyTavern/.git" ]; then
-    printf '  AI 酒馆 SillyTavern：%s（release 分支）\n' "$(git -C "$HOME/SillyTavern" log -1 --format='%h %cs' 2>/dev/null || printf '版本未知')"
+    printf '  AI 酒馆 SillyTavern：%s（release 分支）\n' "$(timeout 10 git -C "$HOME/SillyTavern" log -1 --format='%h %cs' 2>/dev/null || printf '版本未知')"
   else
     printf '  AI 酒馆 SillyTavern：未搭建或更新失败（见失败清单）\n'
   fi
   local plugin_name
   for plugin_name in zsh-autosuggestions zsh-syntax-highlighting zsh-completions; do
     if [ -d "$plugin_dir/$plugin_name/.git" ]; then
-      printf '  Zsh 插件 %s：%s\n' "$plugin_name" "$(git -C "$plugin_dir/$plugin_name" rev-parse --short HEAD 2>/dev/null || printf '未知')"
+      printf '  Zsh 插件 %s：%s\n' "$plugin_name" "$(timeout 10 git -C "$plugin_dir/$plugin_name" rev-parse --short HEAD 2>/dev/null || printf '未知')"
     else
       printf '  Zsh 插件 %s：未安装（见失败清单）\n' "$plugin_name"
     fi
@@ -1158,13 +1191,13 @@ install_one_package() {
   log_file="$(mktemp)"
   while true; do
     if YOMU_TIMEOUT_SEC=600 run_with_ritual "$log_file" "正在安装 $package_name" pkg install -y "${apt_keep_opts[@]}" "$package_name"; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       rm -f "$log_file"
       record_success
       ok_msg "上限组件已安装（源最新版）：$package_name"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     if is_link_failure "$log_file" && [ "$link_repair_done" -eq 0 ]; then
       link_repair_done=1
       warn_msg "$package_name 疑似动态库代差/postinst 链接失败：自动全量升级到同一代后重试。"
@@ -1215,27 +1248,33 @@ install_group_latest() {
   local log_file package_name
   log_file="$(mktemp)"
   if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
-    command cat "$log_file"; rm -f "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
     for package_name in "$@"; do record_success; done
     ok_msg "上限组已安装（源最新版）：$group_name"
     return 0
   fi
-  command cat "$log_file"
+  tail -n 15 "$log_file" 2>/dev/null
   if is_link_failure "$log_file" && [ "$link_repair_done" -eq 0 ]; then
     link_repair_done=1
     warn_msg "$group_name 疑似动态库代差/postinst 链接失败：自动全量升级到同一代后整组重试。"
     full_upgrade_latest "修复 $group_name 链接失败"
     if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "正在安装 $group_name" pkg install -y "${apt_keep_opts[@]}" "$@"; then
-      command cat "$log_file"; rm -f "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
       for package_name in "$@"; do record_success; done
       ok_msg "上限组全量升级后已安装（源最新版）：$group_name"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
   fi
   rm -f "$log_file"
   warn_msg "$group_name 整组安装失败，逐包重试定位坏包（坏包隔离跳过，其余继续，配置照常写入）。"
+  # v9.3.0 逐包总闸：旧版每包 600 秒×重试×换源无总预算，一组可拖数小时
+  local _grp_start="$SECONDS"
   for package_name in "$@"; do
+    if [ $((SECONDS - _grp_start)) -ge 1800 ]; then
+      record_skip "软件包" "$package_name" "包组逐包重试总预算 1800 秒已用尽（分组：$group_name）" "运行「补回组件」继续"
+      continue
+    fi
     install_one_package "$package_name" "$group_name" || true
   done
   return 0
@@ -1415,13 +1454,13 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
-  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+  if ! timeout -k 10 900 tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
        --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
        -xf "$cache" -C "$dest" 2>"$log_file"; then
     # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
     if command -v proot >/dev/null 2>&1; then
       rm -rf "$dest"; mkdir -p "$dest"
-      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+      timeout -k 10 900 proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
         --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
     else
       rm -f "$pairs" "$excludes"; return 1
@@ -1436,9 +1475,11 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
       [ -n "$name" ] || continue
       rel_name="$(_yomu_strip_rel "$name" "$strip")"
       rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      case "$rel_name" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
+      case "$rel_target" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
       if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
         mkdir -p "$dest/$(dirname "$rel_name")"
-        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+        timeout 60 cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
       else
         printf '%s|%s\n' "$name" "$target" >> "$rest"
       fi
@@ -1466,11 +1507,12 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
-    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+    timeout -k 10 1800 aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
     timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
-  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+  if ! printf '%s  %s
+' "$sha" "$cache" | timeout 180 sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
     rm -f "$cache"; return 1
   fi
@@ -1503,11 +1545,11 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   else
     echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
     if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-      command cat "$log_file"; rm -f "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
       echo "✓ $label 已从官方源安装。"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
   fi
@@ -1515,12 +1557,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
   if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
        timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-    command cat "$log_file"; rm -f "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
     rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
     echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
-  command cat "$log_file"
+  tail -n 15 "$log_file" 2>/dev/null
   echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
   if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
@@ -1528,7 +1570,7 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
     if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
-       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
       printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
@@ -1553,7 +1595,13 @@ install_debian_rootfs() {
 # Python 3.12 路径；Debian 随后。任一发行版成功 aider 即有路。
 install_optional_group "proot 容器" proot-distro
 alpine_ready=0; debian_ready=0
-if [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
+# v9.3.0 离线总闸：旧版离线模式只跳包组，发行版/酒馆/aider/插件/字体仍
+# 长时间试网络（每项数百秒重试）。离线一律跳过记清单，配置照常。
+if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
+  record_skip "模块" "Alpine" "离线模式跳过下载" "联网后运行「补回组件」"
+  record_skip "模块" "Debian" "离线模式跳过下载" "联网后运行「补回组件」"
+  warn_msg "离线模式跳过 Alpine/Debian 下载，已记录。"
+elif [ "$avail_gb" -ge 2 ] && command -v proot-distro >/dev/null 2>&1; then
   printf "${purple}✦ 发行版外层 · proot Alpine 3.22 先行（轻量，失败只跳过）${reset}\n"
   YOMU_ALPINE_LOG="$log_dir/$(date +%Y%m%d-%H%M%S)-alpine.log"
   if install_alpine_rootfs 2>&1 | tee "$YOMU_ALPINE_LOG"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
@@ -1643,6 +1691,10 @@ section "AI 酒馆 SillyTavern 搭建（中国大陆网络，失败隔离）"
 # 官方口径：SillyTavern 官方不正式支持 Termux，社区可跑、官方不保证。
 setup_sillytavern() {
   tavern_dir="$HOME/SillyTavern"
+  if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
+    record_skip "模块" "安装酒馆" "离线模式跳过克隆/依赖" "联网后运行 bash ~/.config/yomu-termux/安装酒馆.sh"
+    warn_msg "离线模式跳过 AI 酒馆，已记录。"; return 0
+  fi
   refresh_avail_gb
   if [ "$avail_gb" -lt 1 ]; then
     record_skip "模块" "安装酒馆" "可用空间约 ${avail_gb}GB，小于酒馆守卫 1GB" "清出空间后运行 bash ~/.config/yomu-termux/安装酒馆.sh"
@@ -1654,7 +1706,7 @@ setup_sillytavern() {
     warn_msg "nodejs 未安装，跳过 AI 酒馆，已记录。"
     return 0
   fi
-  node_major="$(node -v 2>/dev/null | sed 's/^v//; s/\..*//')"
+  node_major="$(timeout 5 node -v 2>/dev/null | sed 's/^v//; s/\..*//')"
   case "$node_major" in ''|*[!0-9]*) node_major=0 ;; esac
   if [ "$node_major" -lt 20 ]; then
     record_failure "模块" "安装酒馆" "Node.js 版本过低（需要 20+，当前 $(node -v 2>/dev/null)）" "升级 nodejs 后运行 bash ~/.config/yomu-termux/安装酒馆.sh"
@@ -1667,7 +1719,7 @@ setup_sillytavern() {
     _tavern_log="$(mktemp)"
     if ! YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "更新 AI 酒馆" git -C "$tavern_dir" pull --rebase --autostash \
        && ! YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "更新 AI 酒馆重试" git -C "$tavern_dir" pull --rebase --autostash; then
-      command cat "$_tavern_log"
+      tail -n 15 "$_tavern_log" 2>/dev/null
       record_failure "模块" "安装酒馆" "网络类失败：git pull 更新重试后仍失败（大陆直连 GitHub 可能不通）" "检查网络/代理后运行 bash ~/.config/yomu-termux/安装酒馆.sh"
       warn_msg "AI 酒馆更新失败，已记录，继续使用现有版本。"
     fi
@@ -1681,7 +1733,7 @@ setup_sillytavern() {
     attempt=1
     while [ "$attempt" -le 3 ]; do
       _tavern_log="$(mktemp)"
-      if YOMU_TIMEOUT_SEC=600 run_with_ritual "$_tavern_log" "克隆 AI 酒馆" timeout -k 10 600 git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir"; then
+      if YOMU_TIMEOUT_SEC=300 run_with_ritual "$_tavern_log" "克隆 AI 酒馆" timeout -k 10 300 git clone --depth=1 -b release https://github.com/SillyTavern/SillyTavern "$tavern_dir"; then
         tavern_clone_ok=1
         break
       fi
@@ -1715,7 +1767,9 @@ setup_sillytavern
 
 # ===== v7 AI 编程代理全面最新：aider 每次升级到最新；已装 npm 全局代理升 @latest =====
 # Claude Code/Codex/Gemini CLI/opencode 需账号或境外网络，只给一键模块与说明，绝不预置密钥。
-if [ "$(ritual_free_space)" -ge 2097152 ] 2>/dev/null; then
+if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
+  record_skip "模块" "编程代理aider" "离线模式跳过安装/升级" "联网后运行 bash ~/.config/yomu-termux/安装编程代理.sh"
+elif [ "$(ritual_free_space)" -ge 2097152 ] 2>/dev/null; then
 
 # v8.2.1 aider 双路径根治：PyPI 版 aider-chat 锁 Python >=3.10,<3.13，系统 3.14 直装必失败。
 # 路径一（主）：proot Debian 内 uv 指定 Python 3.12 隔离（Debian 现走大陆镜像可装）。
@@ -1728,9 +1782,9 @@ install_aider() {
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
     if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
        || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
-      command cat "$log_file"; rm -f "$log_file"; return 0
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
@@ -1750,7 +1804,7 @@ install_aider() {
       uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
       "$HOME/.local/bin/aider" --version
     '; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
         'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine"' \
@@ -1760,7 +1814,7 @@ install_aider() {
       echo "✓ aider 已隔离安装（路径一 Alpine Python 3.12 + uv），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     echo "⚠ 路径一 Alpine 失败（尾行：$alpine_tail），试路径三……"
   else
@@ -1782,7 +1836,7 @@ install_aider() {
         || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
       "$HOME/.local/bin/aider" --version
     '; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
         'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"' \
@@ -1792,7 +1846,7 @@ install_aider() {
       echo "✓ aider 已隔离安装（路径二 Debian + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     echo "⚠ 路径二失败（尾行：$debian_tail），试下一路径……"
   else
@@ -1807,11 +1861,11 @@ install_aider() {
   if command -v uv >/dev/null 2>&1; then
     if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "原生 uv 隔离安装 aider" uv tool install --force --python 3.12 aider-chat \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       echo "✓ aider 已隔离安装（路径三原生 uv + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     native_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
   else
     native_tail='原生 uv 安装失败'
@@ -1831,7 +1885,7 @@ install_aider() {
 else
   record_skip "模块" "编程代理aider" "可用空间不足 2GB，跳过默认安装/升级" "清空间后运行 bash ~/.config/yomu-termux/安装编程代理.sh"
 fi
-if command -v npm >/dev/null 2>&1; then
+if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && command -v npm >/dev/null 2>&1; then
   for agent_spec in "opencode:opencode-ai" "gemini:@google/gemini-cli" "codex:@openai/codex"; do
     agent_cmd="${agent_spec%%:*}"; agent_pkg="${agent_spec#*:}"
     if command -v "$agent_cmd" >/dev/null 2>&1; then
@@ -1848,6 +1902,10 @@ fi
 
 section "第 3 步：安装 Zsh 插件（GitHub 下载带重试）"
 clone_or_update() {
+  if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
+    record_skip "插件" "$2" "离线模式跳过下载/更新" "联网后重跑安装器或 OTA更新"
+    return 0
+  fi
   repo="$1"
   dir="$2"
   export GIT_TERMINAL_PROMPT=0
@@ -1878,9 +1936,13 @@ section "第 4 步：下载 Maple Mono NF CN 简体中文仪式字体"
 font_tmp="$(mktemp -d)"; yomu_tmp_register "$font_tmp"
 font_ok=0
 font_version=""
-if yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
-  font_version="$(jq -r '.tag_name // empty' "$font_tmp/release.json" 2>/dev/null)"
-  font_url="$(jq -r '
+if [ "${YOMU_OFFLINE:-0}" -eq 1 ]; then
+  record_skip "字体" "Maple Mono NF CN" "离线模式跳过下载，保留原字体" "联网后重跑安装器"
+  warn_msg "离线模式跳过字体下载，保留原字体。"
+fi
+if [ "${YOMU_OFFLINE:-0}" -ne 1 ] && yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 60 "https://api.github.com/repos/subframe7536/maple-font/releases/latest" -o "$font_tmp/release.json" >/dev/null; then
+  font_version="$(timeout 10 jq -r '.tag_name // empty' "$font_tmp/release.json" 2>/dev/null)"
+  font_url="$(timeout 10 jq -r '
     [.assets[]
       | select(.name | test("NF"; "i"))
       | select(.name | test("CN"; "i"))
@@ -1890,12 +1952,12 @@ if yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --co
   ' "$font_tmp/release.json")"
   if [ -n "$font_url" ] && yomu_run "下载仪式字体" 240 curl -fL --retry 3 --retry-delay 2 --connect-timeout 10 --speed-limit 1024 --speed-time 30 --max-time 180 "$font_url" -o "$font_tmp/font.zip" >/dev/null; then
     yomu_run "解压仪式字体" 120 unzip -q -o "$font_tmp/font.zip" -d "$font_tmp/font" >/dev/null 2>&1 || true
-    font_file="$(find "$font_tmp/font" -type f \( -iname '*Regular*.ttf' -o -iname '*Regular*.otf' \) | head -n 1)"
+    font_file="$(timeout 30 find "$font_tmp/font" -type f \( -iname '*Regular*.ttf' -o -iname '*Regular*.otf' \) | head -n 1)"
     if [ -z "$font_file" ]; then
-      font_file="$(find "$font_tmp/font" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | head -n 1)"
+      font_file="$(timeout 30 find "$font_tmp/font" -type f \( -iname '*.ttf' -o -iname '*.otf' \) | head -n 1)"
     fi
     if [ -n "$font_file" ]; then
-      cp "$font_file" "$HOME/.termux/font.ttf"
+      timeout 30 cp "$font_file" "$HOME/.termux/font.ttf.yomu-tmp" && mv "$HOME/.termux/font.ttf.yomu-tmp" "$HOME/.termux/font.ttf"
       font_ok=1
       [ -n "$font_version" ] && printf '%s\n' "$font_version" > "$config_dir/maple-font-version.txt"
       ok_msg "Maple Mono NF CN 已更新到最新 release ${font_version:-（版本未知）}：圆角、连字、Nerd Font 图标、简体中文齐全"
@@ -1903,7 +1965,7 @@ if yomu_run "查询字体最新版" 90 curl -fsSL --retry 3 --retry-delay 2 --co
   fi
 fi
 yomu_heartbeat_run "清理字体临时目录" 60 rm -rf "$font_tmp"
-if [ "$font_ok" -ne 1 ]; then
+if [ "$font_ok" -ne 1 ] && [ "${YOMU_OFFLINE:-0}" -ne 1 ]; then
   record_failure "字体" "Maple Mono NF CN" "网络类失败：字体下载重试后仍失败或解压失败（大陆直连 GitHub 可能不通）" "检查网络后重跑安装器"
   warn_msg "字体下载失败，已记录并保留原字体；配色、中文界面和仪式提示符仍会生效。"
 fi
@@ -2071,8 +2133,8 @@ ok_msg "Fastfetch 已中文化单栏精简：设备、系统、内核、内存�
 # v8.3.0 首页真彩主视觉：第一方原创程序化生成图（星云/星球/蝴蝶结/巨眼/触手/五神），
 # base64 内嵌、安装时解码到配置目录，chafa 半块真彩渲染+缓存；零拷贝任何原作图。
 mkdir -p "$config_dir/art"
-rm -rf "$HOME/.cache/yomu-termux" 2>/dev/null || true
-base64 -d > "$config_dir/art/home-main.png" <<'EOF_ART_HOME_MAIN'
+# v9.3.0：不再每装删渲染缓存（旧版删缓存迫使 chafa 全量重渲拖慢首开）
+timeout 60 base64 -d > "$config_dir/art/home-main.png" <<'EOF_ART_HOME_MAIN'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXy9v7v8f/w7vXs7v/r7v/x
 7ffr7f+f8P/h4/XSydzRtuz/qNztpeR+0vZmxvKLq/BfqunDjdt7g9hllfBiffFbmdZYktBVf8dd
 fa7+ccD/bsD/br3/brz8brz9bL36aLv3arn3Z7f3ZrfLZdKfX8qEbISKXNTCS8zKPLigUuKfP7aE
@@ -3769,7 +3831,7 @@ Q7666s5NNA7HnxuCQ3O91lMO2DGiZ1RcLxakHk6VqouuwiVrBAd6Y6QLCE0FHS2n44ZEx7SGDn87
 fn9/M6EaNSYdNQQ2bnxV2BDd8IJj7CptTNpCN1ZWoYfSkH4uxOPx5CkOR1A3gsCRGLJdcHjD8P8D
 qd2Jvr4kdM4AAAAASUVORK5CYII=
 EOF_ART_HOME_MAIN
-base64 -d > "$config_dir/art/frame1.png" <<'EOF_ART_FRAME1'
+timeout 60 base64 -d > "$config_dir/art/frame1.png" <<'EOF_ART_FRAME1'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXo7v7k4vXRwuf/qd1x6P2M
 y+yFsvVgs+ixit1vjvJlmvVjfvRbm9ZbldVZgrpWe8f/ccL/bsL/br7/br38br39a737aLv4abn4
 aLj4Z7jNZNOiX9eJbJOQW91sbfp6bpNzX/t7WdRcc+ZUdKdWYtpGYajPQ8ewTc/yHXy7OK6HUfmP
@@ -5482,7 +5544,7 @@ jqZ5nFVrhI0A4YYfHDUUvDbZDTU3Kj4LKOKIZypLy7cJHMHcuHvXH47YwFi2fN/hqIpwBJLjI/S9
 e8wGdcMTDugYv9JcN1Zvf7xSsUf0z0J3rPdAmsMR0I1/hbKjfnAMjdgh4fj/ARhQNbl6ntl1AAAA
 AElFTkSuQmCC
 EOF_ART_FRAME1
-base64 -d > "$config_dir/art/frame2.png" <<'EOF_ART_FRAME2'
+timeout 60 base64 -d > "$config_dir/art/frame2.png" <<'EOF_ART_FRAME2'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEX19f3r7v/d8P7h5/zazO2w
 1els2vmftvFiuOv/qd3El/RppPdti/JbndhdltpYiNNffrf/ccL/bsL/br7/br38brz9bL37abz4
 aLj4Z7jOadigYMyKdqKLZK9pdf1zcrlxYPx1Y7daeNlVdqdUZtdIZqfJSMusUdSSVdKRTMzUPLPx
@@ -7187,7 +7249,7 @@ TVQOjt9VBI5PPXBEIse/3L7pOklaWdbsH+qcml8q+qRoqyBHADhgBti62E57/Y5Cx2UJHbMadISz
 IxQeFdj7ZVHjpx41BGxcvqOwQbkRCA6HCpPWkBvreLwwS/dpBNhToeCQufHJp1HA0TPkB0cwGP5/
 wWrG5QPGG38AAAAASUVORK5CYII=
 EOF_ART_FRAME2
-base64 -d > "$config_dir/art/frame3.png" <<'EOF_ART_FRAME3'
+timeout 60 base64 -d > "$config_dir/art/frame3.png" <<'EOF_ART_FRAME3'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEX08/3r7v//4vnX6f3X0eRx
 6/5t1PbPvuf/qdzcne+CtPSimuVhtetgouthluJZltL/f8f/bsL/br7/br38brz9bL37abz4a7r4
 aLj4Z7jLct6XcbeDdJV/Z4hph/Zff7RShsRmefRWecBqafxoauVSatBNbaO0VdOeWc+NVfKMU6p/
@@ -8916,7 +8978,7 @@ EsODIwV7Y/2WNxySG5/e/myzXvaDA5Iobrn3JlqH4/OW4PjMgSOQHP96+2PbShn6MaEPeh43vFMK
 EGxBDk84bOHm0laDjrbTUQ1Lx1wxPB4tjGIoNfRsVO8pNm6s+sIBu5QYjja6sQnlhUlVdfdcQG+i
 g+d94ZDd+PSzAHD0D2vg8Ibh/wNX5LNPqksJHwAAAABJRU5ErkJggg==
 EOF_ART_FRAME3
-base64 -d > "$config_dir/art/frame4.png" <<'EOF_ART_FRAME4'
+timeout 60 base64 -d > "$config_dir/art/frame4.png" <<'EOF_ART_FRAME4'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXz9P3s7v/r7v/+4fn/qdzZ
 5ffQyd905/1p1Partupjs+7/f8f/bsD/br7/br3IkOWmf8/hbMprm/F1g9pvc/GEcY9cm9tdltxY
 idJefr1eevNdce1Wdq5Ob6j7abz3aLf3Z7e6YcG9T86kUuDSP76sOa+IWuyFUPiDYZWHU6SCTvWD
@@ -10678,7 +10740,7 @@ Acc3VcFhuF7rKYdQH8jQt6pn4FS+uHL7Vu3k8IIDfWNEONYXdNScjgWJjjl/OjYpXzpVkRqzrhoC
 Gwt3FRvstqsHHHDM+HaN3bh968u1vGUuoPfQ3oFTHI6gbvjDAafKUhoc3jD8f1tlsLEQVHOqAAAA
 AElFTkSuQmCC
 EOF_ART_FRAME4
-base64 -d > "$config_dir/art/god1.png" <<'EOF_ART_GOD1'
+timeout 60 base64 -d > "$config_dir/art/god1.png" <<'EOF_ART_GOD1'
 iVBORw0KGgoAAAANSUhEUgAAAeAAAAFoCAMAAAC46dgSAAAC31BMVEW88+Xq7PTq6/Pv6vfu6vfq
 6u3q6e/n6fXp6ezp6Ozn5urm4O7l3+zj3e7i3e3g3Ore3eO73ua43eHb2+Db2uDY193X1t3c1ebU
 1eTb1OTR0NfRz9nRztjLz+fLzuTPzta06t/6zBXRy9/Qyt3My9PDwsvGwNXCwcq+vcfNvODKu929
@@ -10904,7 +10966,7 @@ kMBlhS8xhYEUTwiNHdL0t1G6KG/DfKsBZgrrxJdccskOPrFt7EAW1jip683L9G0oMC3sDPElUJ8m
 iAHjIMrQj50Q83LjW7FvWGC5sHskNogZxiWU4R9H6Gq8PvGt2nfqPwD9pUASjBGHOgAAAABJRU5E
 rkJggg==
 EOF_ART_GOD1
-base64 -d > "$config_dir/art/god2.png" <<'EOF_ART_GOD2'
+timeout 60 base64 -d > "$config_dir/art/god2.png" <<'EOF_ART_GOD2'
 iVBORw0KGgoAAAANSUhEUgAAAeAAAAFoCAMAAAC46dgSAAACKFBMVEX89Nr68NLt7PHs7PLs7PHq
 7PTq6/Pq6u3n6fXp6ezs5/Hp6Ozn5url5evl5erh5PPq4/Hm4O794ILl3+zg3Ore3uPe3ePc2+Db
 2+Db2uDV2O3c1ebY193X1t3X1d3b1OTU1+vU1eTW1dzR1OnRz9nRztjLz+fLzuTR0NfPztbNzNTR
@@ -11085,7 +11147,7 @@ jZ2VwXlN8Xhr6hsQ2F2YS/w41KgxYxkzNoupULxV+YYE9hV+QRcGUjwtNLZI01+jdFHemvnGAWYK
 F4lfeOGFOT6xaWxBFtYUqevMy/StKTAtbA3xC1CfJogB4yDK0Gynxbzc+Eb2DQssF7bviTVihrGH
 Mjw7QrfA6xLf2L7N/wf04w431TjsDQAAAABJRU5ErkJggg==
 EOF_ART_GOD2
-base64 -d > "$config_dir/art/god3.png" <<'EOF_ART_GOD3'
+timeout 60 base64 -d > "$config_dir/art/god3.png" <<'EOF_ART_GOD3'
 iVBORw0KGgoAAAANSUhEUgAAAeAAAAFoCAMAAAC46dgSAAAB11BMVEX/977t7PHq6/Pq6u3q6e/n
 6fXp6ezs5/Hn5urq4/Hm4O7l3+zV2O3U1+vc1ebU1eTb1OTe3ePc2+Db2+Db2uDY193X1t3Rz9nR
 ztjR0NfPztbNzNT4zyv6zBXRy9/My9PDwsvCwcq+vcfNvODKu929u8e8u8bzySbuvibtviXsvSTm
@@ -11258,7 +11320,7 @@ WC5MJX4eatQuY5sZA3ZtYk6LtylfTeBQ4TfqwkCK55nGNem6L/5tmK6Tt2W+cYCJwlXiN9544xSd
 2Db2II8qp33ZHKor5iX6thQYF/aG+A2oTyPEgDFVmWlb0yXxUuMb2VcXmC/sPxPXiAnGAcrw5hDd
 Cq8kvrF9V/8fPY9geTn5pKsAAAAASUVORK5CYII=
 EOF_ART_GOD3
-base64 -d > "$config_dir/art/god4.png" <<'EOF_ART_GOD4'
+timeout 60 base64 -d > "$config_dir/art/god4.png" <<'EOF_ART_GOD4'
 iVBORw0KGgoAAAANSUhEUgAAAeAAAAFoCAMAAAC46dgSAAACEFBMVEXz/f/69f/+8/ml8/zt7PHq
 6u3q6e/p6ezn6fXp6Ozn5urq4/Hj3e7i3e3e3ePg3Orb2+Db2uDV2O3U1+vY193X1t3c1ebU1eTb
 1OTR0NfRz9nRztjPztbNzNTRy9/My9PDwsvGwNXCwcrDvdO+vce9u8e8u8a6tsfYtP75qNS0sr62
@@ -11424,7 +11486,7 @@ dFm8aHuO4OsPOKRwj/jFF19spRg0tlYG/9Y6Gm+mvh6B7YWpxC9CjVpnzGPW/Yl1vnhT+foEdhV+
 UxUGUryBaWyQxl+G6Wp5M/MNA0wUlonffPPNnXTitrEBmVnrUF1rXqJvpsC4sDHEb0J9GiEGjL0o
 Q392A5uXGt/Avn6B+cLmkVghJhg7KMN/DtGVeG3iG9q38/+jAhY43dfClgAAAABJRU5ErkJggg==
 EOF_ART_GOD4
-base64 -d > "$config_dir/art/god5.png" <<'EOF_ART_GOD5'
+timeout 60 base64 -d > "$config_dir/art/god5.png" <<'EOF_ART_GOD5'
 iVBORw0KGgoAAAANSUhEUgAAAeAAAAFoCAMAAAC46dgSAAADAFBMVEX/////+Pz4/v/79//N9/2l
 8/zf4OrRzNuX1emS0OOYy+uMyt2bxeyTxf2LxeSOxOXruOvYtP75qNS7utWvssyoud2hud6ls86v
 rdmkntq1jNmjjdXAhPyshMSSweqPwe2PwemRv+eSwOKHwOCHu9eXuNqEutCWtdWaq+GWmM2XjcqZ
@@ -11742,7 +11804,7 @@ qq5VsdE4trLxuV73422gvikCxxf2Jc6bGrXNOIzZ9hSvp8VbLN80gZMK16rChireEWgcIe1+mEvX
 ytvAfLMB9hSWiWtra9/zJ9aNI5AD87pTNzavp28DBXYLRxZxralPO4gNxqkom552RzCvb/lm7Jsu
 cLhw9EisEHsYJ1A2P51DV+KNU75Z+x79/y2QFnzPzv9bAAAAAElFTkSuQmCC
 EOF_ART_GOD5
-base64 -d > "$config_dir/art/frame5.png" <<'EOF_ART_FRAME5'
+timeout 60 base64 -d > "$config_dir/art/frame5.png" <<'EOF_ART_FRAME5'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXy9P3s7v/r7v/74/na4/bP
 w91x5Pxww+7/qdzMq+3Yitn/bsL/br78brx7quqGjeydd8J1ddRfqOldmdxdlN5Zh9Nee+xdcutb
 fa9Uc6j9a735aLr3aLf3Zre+YsW+T86kUt/SP72tObCJW9uGZ4CJVOaGVKKDT/eDTseGSc+JN69x
@@ -13476,7 +13538,7 @@ I6TB3QgCRyz+WqGqwfHnTcDx54bgEI/XBpHj8y/WKzkorWPuW9U3Vq5KcGxWDi848pXV9ZqfHPeN
 jsV66QiYL93smKhLDTMbiw8KG6IbXnBkbyiNSZvhxsZd2K9luRdiseNjHI6gbgSBA923GhzeMPz/
 b7tdWWN4WEcAAAAASUVORK5CYII=
 EOF_ART_FRAME5
-base64 -d > "$config_dir/art/frame6.png" <<'EOF_ART_FRAME6'
+timeout 60 base64 -d > "$config_dir/art/frame6.png" <<'EOF_ART_FRAME6'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXy8/7s7v/r7v/w6v3Y6fx0
 6v7WyOLDxOD/qdzIpudszvNptuxppfZan9i/h9t+e75ojvJlevRaldRagLlYeMn/cMD/bsL/br7/
 brz8brv9bL36abv3a7n3Z7f3ZrfKY9GdXsuIW9iFaoDDSsvJPLagUeCePLGET/iHUqiBTt6FQsNx
@@ -15209,7 +15271,7 @@ aJD+gmHY8HEDwXGnbpsLEHFk64vsCmkwN4LAgRbpxcaKnptoHY7ftwSH4Xqtpxy0PpCxHxOSY+B0
 tbloLlzSmhyfe8BRqC+JcKwu6Gg7HVclOsoGOgIc8Xiv/eNiKDU+dNUQ2Lh6V7HBum94wJG7XPeC
 oyU37qx8gc9rWeZCcuA0hyOoG/5w4BZqGhzeMPz/9dSwxNCyHPkAAAAASUVORK5CYII=
 EOF_ART_FRAME6
-base64 -d > "$config_dir/art/frame7.png" <<'EOF_ART_FRAME7'
+timeout 60 base64 -d > "$config_dir/art/frame7.png" <<'EOF_ART_FRAME7'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXy9v7v8f/w7vXs7v/r7v/x
 7ffr7f+f8P/h4/XSydzRtuz/qNztpeR+0vZmxvKLq/BfqunDjdt7g9hllfBiffFbmdZYktBVf8dd
 fa7+ccD/bsD/br3/brz8brz9bL36aLv3arn3Z7f3ZrfLZdKfX8qEbISKXNTCS8zKPLigUuKfP7aE
@@ -16906,7 +16968,7 @@ Q7666s5NNA7HnxuCQ3O91lMO2DGiZ1RcLxakHk6VqouuwiVrBAd6Y6QLCE0FHS2n44ZEx7SGDn87
 fn9/M6EaNSYdNQQ2bnxV2BDd8IJj7CptTNpCN1ZWoYfSkH4uxOPx5CkOR1A3gsCRGLJdcHjD8P8D
 qd2Jvr4kdM4AAAAASUVORK5CYII=
 EOF_ART_FRAME7
-base64 -d > "$config_dir/art/frame8.png" <<'EOF_ART_FRAME8'
+timeout 60 base64 -d > "$config_dir/art/frame8.png" <<'EOF_ART_FRAME8'
 iVBORw0KGgoAAAANSUhEUgAABDgAAAJ2CAMAAACNTMKbAAADAFBMVEXz9v7u8f/27urs7v/r7v/w
 7ffr7f+f8v/i4/LRyd3Rtuv/qNz7pt190/dmx/KKq/Bfq+nBjtx4hNxllvFiffNbmtZYktFZf7dX
 ecL+ccD/bsH/br3/brz8brz9bL36aLv3arn3Z7f3ZrfLZdKfX8uEbIWKXNbBS8zJPLefUuOePrWE
@@ -18622,7 +18684,9 @@ EOF_ART_FRAME8
 ok_msg "首页真彩主视觉原创图已写入（星云星球/巨眼开场帧/五神守护，chafa 真彩渲染带缓存）"
 
 section "第 8 步：写入简体中文 Zsh 环境"
-cat > "$HOME/.zshrc" <<'EOF'
+# v9.3.0 原子写入：先写临时文件、语法校验通过才 mv 覆盖（旧版直写，
+# 中断即截断 .zshrc 终端开不了）
+cat > "$HOME/.zshrc.yomu-tmp" <<'EOF'
 # 神楽坂妖夢 · Yōmu Termux
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 
@@ -18660,7 +18724,12 @@ setopt INTERACTIVE_COMMENTS
 setopt NO_BEEP
 
 autoload -Uz compinit
-compinit -d "$HOME/.zcompdump"
+# v9.3.0：补全缓存 24 小时内走 -C 快路径（旧版每次启动全量 compinit 拖慢首开）
+if [[ -f "$HOME/.zcompdump" && -n "$HOME/.zcompdump"(#qN.mh-24) ]]; then
+  compinit -C -d "$HOME/.zcompdump"
+else
+  compinit -d "$HOME/.zcompdump"
+fi
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
@@ -18691,16 +18760,16 @@ alias df='df -h'
 alias du='du -h'
 alias free='free -h'
 alias ports='ss -tulpn'
-alias myip='curl -s https://ifconfig.me; echo'
+alias myip='curl -s --connect-timeout 5 --max-time 15 https://ifconfig.me; echo'
 alias cls='clear'
 alias reload='exec zsh'
 
 # 简体中文命令
 更新系统() { 全面升级; }
 安装软件() { _yomu_timeout 900 "安装软件 $*" pkg install -y "$@"; }
-卸载软件() { pkg uninstall -y "$@"; }
-搜索软件() { pkg search "$@"; }
-软件信息() { pkg show "$@"; }
+卸载软件() { _yomu_timeout 600 "卸载软件 $*" pkg uninstall -y "$@"; }
+搜索软件() { timeout 60 pkg search "$@"; }
+软件信息() { timeout 60 pkg show "$@"; }
 清理缓存() { apt clean && echo '🎀 缓存已清理'; }
 文件列表() { eza -lah --icons=always --group-directories-first --time-style=long-iso "$@"; }
 树状目录() { eza --tree --level="${1:-3}" --icons=always --group-directories-first; }
@@ -18709,7 +18778,7 @@ alias reload='exec zsh'
 查找文字() { rg -n --hidden --glob '!.git/*' "$@"; }
 系统信息() { _yomu_home; }
 存储信息() { timeout 3 df -h || stat -f "$HOME"; }
-网络地址() { ip -brief address; }
+网络地址() { timeout 5 ip -brief address; }
 当前时间() { date '+%Y年%m月%d日 %H:%M:%S %A'; }
 回到家目录() { cd "$HOME"; }
 上一级() { cd ..; }
@@ -18718,19 +18787,24 @@ alias reload='exec zsh'
 _yomu_has() { command -v "$1" >/dev/null 2>&1; }
 # v8.2.2 网络等待熔断：git 低速判死 + 长命令心跳/超时熔断，画面绝不静止挂死
 export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=30 GIT_TERMINAL_PROMPT=0
+_yomu_kill_tree() {
+  local pid="$1" sig="${2:-TERM}" child
+  for child in $(pgrep -P "$pid" 2>/dev/null); do _yomu_kill_tree "$child" "$sig"; done
+  kill -"$sig" "$pid" 2>/dev/null
+}
 _yomu_timeout() {
-  # $1=超时秒 $2=中文标签 其余=命令。超时杀进程树返回 124；每 10 秒心跳一行。
+  # $1=超时秒 $2=中文标签 其余=命令。v9.3.0：stdin 接 /dev/null 防 SIGTTIN
+  # 挂起（与安装器同类缺陷）、递归杀进程树防孤儿占锁。
   local secs="$1" label="$2"; shift 2
   echo "✦ $label（心跳守护，超时熔断 ${secs} 秒）……"
-  "$@" &
+  "$@" < /dev/null &
   local pid=$! start=$SECONDS elapsed rc=0
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
     elapsed=$((SECONDS - start))
     if (( elapsed >= secs )); then
       echo "⚠ 「$label」已等 ${elapsed} 秒达到超时上限，熔断终止并隔离处理（不是死机）。"
-      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; sleep 2
-      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      _yomu_kill_tree "$pid" TERM; sleep 2; _yomu_kill_tree "$pid" KILL
       wait "$pid" 2>/dev/null; return 124
     fi
     (( elapsed > 0 && elapsed % 10 == 0 )) && echo "✦ $label ${elapsed}/${secs}s"
@@ -18754,7 +18828,7 @@ _yomu_vibrate() {
 震动() { _yomu_vibrate "${1:-200}"; }
 通知() {
   if _yomu_has termux-notification; then
-    termux-notification --title '🎀 Yōmu Termux' --content "${1:-星云是浪漫}" >/dev/null 2>&1 \
+    timeout 5 termux-notification --title '🎀 Yōmu Termux' --content "${1:-星云是浪漫}" >/dev/null 2>&1 \
       || echo '⚠ 通知发送失败：请确认已安装同来源 Termux:API 并授予通知权限。'
   else
     echo '⚠ 未检测到 Termux:API 命令；需要同来源安装 Termux:API 附加应用。'
@@ -18762,7 +18836,7 @@ _yomu_vibrate() {
 }
 朗读() {
   if _yomu_has termux-tts-speak; then
-    termux-tts-speak "${1:-星球是秩序，星云是浪漫，克苏鲁是深渊。}" >/dev/null 2>&1 \
+    timeout 30 termux-tts-speak "${1:-星球是秩序，星云是浪漫，克苏鲁是深渊。}" >/dev/null 2>&1 \
       || echo '⚠ 朗读失败：请确认 Termux:API 与系统语音引擎可用。'
   else
     echo '⚠ 未检测到 Termux:API 命令；需要同来源安装 Termux:API 附加应用。'
@@ -18770,7 +18844,7 @@ _yomu_vibrate() {
 }
 电池() {
   if _yomu_has termux-battery-status; then
-    termux-battery-status 2>/dev/null | jq -r '"🔋 电量 \(.percentage)% · 状态 \(.status) · 健康 \(.health) · 温度 \(.temperature)℃"' 2>/dev/null \
+    timeout 5 termux-battery-status 2>/dev/null | jq -r '"🔋 电量 \(.percentage)% · 状态 \(.status) · 健康 \(.health) · 温度 \(.temperature)℃"' 2>/dev/null \
       || echo '⚠ 电池信息读取失败：请确认 Termux:API 附加应用可用。'
   else
     echo '⚠ 未检测到 Termux:API 命令；需要同来源安装 Termux:API 附加应用。'
@@ -18826,10 +18900,10 @@ _yomu_art_cache() {
   command -v chafa >/dev/null 2>&1 || return 1
   if [[ -f "$cache" && "$cache" -nt "$png" ]]; then echo "$cache"; return 0; fi
   mkdir -p "$dir" 2>/dev/null || return 1
-  if { chafa --format=symbols --symbols=quad+half+block+border --colors=full \
+  if { timeout 10 chafa --format=symbols --symbols=quad+half+block+border --colors=full \
          --color-space=din99d --dither=ordered --size="${w}x${h}" \
          --stretch --animate=off --work=9 "$png" 2>/dev/null \
-       || chafa --format=symbols --symbols=half --colors=full --size="${w}x${h}" \
+       || timeout 10 chafa --format=symbols --symbols=half --colors=full --size="${w}x${h}" \
          --stretch --animate=off --work=5 "$png" 2>/dev/null; } > "$cache.tmp" \
      && [[ -s "$cache.tmp" ]]; then
     mv "$cache.tmp" "$cache" && { echo "$cache"; return 0; }
@@ -19239,7 +19313,7 @@ _yomu_mod_系统卡() {
   _yomu_orbit_line "$cols"
   if [[ "$style" == '紧凑' ]]; then
     printf '  🪐 %s · 软件包 %s · 储存 %s · 电池 %s\n' \
-      "$(getprop ro.product.model 2>/dev/null || uname -m)" \
+      "$(timeout 1 getprop ro.product.model 2>/dev/null || uname -m)" \
       "$(grep -c '^Package:' "${PREFIX:-/data/data/com.termux/files/usr}/var/lib/dpkg/status" 2>/dev/null || echo '?')" \
       "$(_yomu_df_store)" "$(_yomu_battery)"
   else
@@ -19294,9 +19368,9 @@ _yomu_mod_run() {
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if (( waited >= budget_ms )); then
-      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+      _yomu_kill_tree "$pid" TERM
       sleep 0.1
-      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      _yomu_kill_tree "$pid" KILL
       wait "$pid" 2>/dev/null
       _yomu_home_log "模块「$mod」超时 ${budget_ms}ms 已跳过（降级继续）"
       printf '\033[38;2;251;191;36m  ⚠ 模块「%s」超时已跳过，详见启动日志\033[0m\n' "$mod"
@@ -19436,8 +19510,8 @@ _yomu_banner() { _yomu_home; }
     return 1
   fi
   if _yomu_has chafa; then
-    chafa --format=symbols --symbols=block+border+solid --work=5 "$@" \
-      || chafa "$@"
+    timeout 30 chafa --format=symbols --symbols=block+border+solid --work=5 "$@" \
+      || timeout 30 chafa "$@"
   else
     echo '⚠ chafa 未安装，可执行：pkg install chafa'
     return 1
@@ -19958,9 +20032,9 @@ _yomu_standby_nebula() {
     if [[ "$key" != "$last_key" ]]; then
       last_key="$key"
       if _yomu_has toilet; then
-        clock_art="$(toilet -f future "$hm" 2>/dev/null || toilet "$hm" 2>/dev/null || printf '%s' "$hm")"
+        clock_art="$(timeout 3 toilet -f future "$hm" 2>/dev/null || toilet "$hm" 2>/dev/null || printf '%s' "$hm")"
       elif _yomu_has figlet; then
-        clock_art="$(figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
+        clock_art="$(timeout 3 figlet -f slant "$hm" 2>/dev/null || printf '%s' "$hm")"
       else
         clock_art="$hm"
       fi
@@ -20135,7 +20209,7 @@ _yomu_standby_stop_scene() {
   _YOMU_STANDBY_ACTIVE=1
   local wake_held=0
   if (( _sb_wakelock )) && _yomu_has termux-wake-lock; then
-    termux-wake-lock >/dev/null 2>&1 && wake_held=1
+    timeout 5 termux-wake-lock >/dev/null 2>&1 && wake_held=1
   fi
   local start=$SECONDS idx=1 pid='' key='' esc='' reason='按键唤醒' batt_check=0
   local rotations=0 black_breaths=0 last_black=$SECONDS in_black=0 black_until=0
@@ -20149,7 +20223,7 @@ _yomu_standby_stop_scene() {
   local bright_held=0
   if (( _sb_strict && _sb_brightness )); then
     if _yomu_has termux-brightness; then
-      if termux-brightness "$_sb_brightness_low" >/dev/null 2>&1; then
+      if timeout 5 termux-brightness "$_sb_brightness_low" >/dev/null 2>&1; then
         bright_held=1
         printf '🔅 系统亮度已压低到 %s，退出恢复到配置值 %s（API 无读取原值接口，可在待机设置改恢复值）。\n' \
           "$_sb_brightness_low" "$_sb_brightness_restore"
@@ -20509,7 +20583,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   echo "  星云终端本体：v$(_yomu_current_version)（构建 $YOMU_TERMUX_BUILD_DATE · OTA 渠道 $(_yomu_ota_get channel stable) · 源 $(_yomu_ota_get manifest_url 'https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/ota-manifest.json')）"
   local pending pkg_total
   pending="$(_yomu_pending_count)"; [[ "$pending" == <-> ]] || pending='未知'
-  pkg_total="$(dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | wc -l | tr -d ' ')"
+  pkg_total="$(timeout 15 dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | wc -l | tr -d ' ')"
   echo "  Termux 软件包：已装 ${pkg_total:-未知} 个 · 待升级 $pending 个"
   echo "  Zsh：$(zsh --version 2>/dev/null || echo '未安装')"
   echo "  Git：$(git --version 2>/dev/null || echo '未安装')"
@@ -20545,7 +20619,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
   apt list --upgradable 2>/dev/null | tail -n +2 | head -n 50
   if _yomu_has python3; then
     echo '— pip 过期包（aider 等）—'
-    python3 -m pip list --outdated 2>/dev/null | head -n 30 || echo '  pip 检查失败（大陆镜像/网络）'
+    timeout 30 python3 -m pip list --outdated 2>/dev/null | head -n 30 || echo '  pip 检查失败（大陆镜像/网络）'
   fi
   if _yomu_has npm; then
     echo '— npm 全局过期包 —'
@@ -20633,7 +20707,7 @@ _yomu_pending_count() { apt list --upgradable 2>/dev/null | tail -n +2 | wc -l |
 # 不符拒绝执行并删除坏文件；禁止降级（--force 需二次确认）；升级前备份旧安装器与配置；
 # 不预置任何 token/密钥。更新源默认 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates，
 # 可用「OTA设置」改自填源。大陆网络 raw.githubusercontent.com 时通时断，失败隔离+重试兜底。
-YOMU_TERMUX_VERSION='9.0.0'
+YOMU_TERMUX_VERSION='9.3.0'
 YOMU_TERMUX_BUILD_DATE='2027-01-01'
 _yomu_ota_dir() { printf '%s' "$HOME/.config/yomu-termux"; }
 _yomu_ota_conf() { printf '%s' "$HOME/.config/yomu-termux/ota.conf"; }
@@ -20819,12 +20893,12 @@ OTA更新() {
     echo "✗ 下载大小不符（期望 $size，实际 $actual_size），拒绝执行并删除坏文件。"
     rm -f "$dl_file" "$manifest"; return 1
   fi
-  actual_sha="$(sha256sum "$dl_file" | awk '{print $1}')"
+  actual_sha="$(timeout 120 sha256sum "$dl_file" | awk '{print $1}')"
   if [[ "$actual_sha" != "$sha" ]]; then
     echo '✗ SHA-256 校验失败，拒绝执行并删除坏文件（防篡改/防损坏）。'
     rm -f "$dl_file" "$manifest"; return 1
   fi
-  if ! bash -n "$dl_file" 2>/dev/null; then
+  if ! timeout 60 bash -n "$dl_file" 2>/dev/null; then
     echo '✗ 新版安装器语法校验失败，拒绝执行并删除坏文件。'
     rm -f "$dl_file" "$manifest"; return 1
   fi
@@ -20922,7 +20996,7 @@ _yomu_ota_auto_check() {
   now="$(date +%s)"
   if (( now - last >= interval * 3600 )); then
     _yomu_ota_set last_check "$now"
-    ( OTA检查 --quiet-notify >/dev/null 2>&1 & ) 2>/dev/null
+    ( mkdir "$(_yomu_ota_dir)/.ota-check.lock" 2>/dev/null && { OTA检查 --quiet-notify >/dev/null 2>&1; rmdir "$(_yomu_ota_dir)/.ota-check.lock" 2>/dev/null; } & ) 2>/dev/null
   fi
   return 0
 }
@@ -21827,7 +21901,7 @@ _yomu_addon_state() {
   echo '— 完整备份 —'
   local bk; bk="$(_yomu_latest_backup)"
   if [ -n "$bk" ]; then
-    _yomu_line ✓ "最近完整备份：$bk（$(du -sh "$bk" 2>/dev/null | cut -f1)，$(stat -c %y "$bk" 2>/dev/null | cut -c1-16)）"
+    _yomu_line ✓ "最近完整备份：$bk（$(timeout 30 du -sh "$bk" 2>/dev/null | cut -f1)，$(stat -c %y "$bk" 2>/dev/null | cut -c1-16)）"
   else
     _yomu_line ⚠ '还没有完整备份（PREFIX+HOME），换机/误删无后悔药' '完整备份'
   fi
@@ -22012,8 +22086,8 @@ _yomu_addon_state() {
   local dest="${1:-$dest_base/yomu-完整备份-$(date +%Y%m%d-%H%M%S)}"
   echo '✦ 估算大小中（包多时需等一会儿）……'
   local prefix_size home_size avail_kb
-  prefix_size="$(du -sh "${PREFIX:-/data/data/com.termux/files/usr}" 2>/dev/null | cut -f1)"
-  home_size="$(du -sh "$HOME" 2>/dev/null | cut -f1)"
+  prefix_size="$(timeout 60 du -sh "${PREFIX:-/data/data/com.termux/files/usr}" 2>/dev/null | cut -f1)"
+  home_size="$(timeout 60 du -sh "$HOME" 2>/dev/null | cut -f1)"
   avail_kb="$(timeout 1 stat -f -c '%a %S' "$dest_base" 2>/dev/null | awk '{print $1*$2/1024}')"; case "$avail_kb" in ''|*[!0-9]*) avail_kb="$(timeout 2 df -k "$dest_base" 2>/dev/null | tail -n 1 | awk '{print $4}')";; esac
   echo "  PREFIX 约 $prefix_size · HOME 约 $home_size · 目标剩余约 $(( ${avail_kb:-0} / 1024 / 1024 ))GB"
   echo '  压缩后通常明显小于原大小，但空间紧时请先「空间监控」清理；备份中途空间耗尽会失败隔离、不损坏现有数据。'
@@ -22036,7 +22110,7 @@ _yomu_addon_state() {
   printf 'Yōmu 完整备份\n时间：%s\n版本：%s\nPREFIX文件：prefix-backup.tar.gz\nHOME文件：home-backup.tar.gz\n恢复：完整恢复 %s\n' \
     "$(date '+%F %T')" "$(_yomu_current_version 2>/dev/null || echo '?')" "$dest" > "$dest/备份说明.txt"
   if [ "$rc" -eq 0 ]; then
-    echo "✓ 完整备份完成：$dest（共 $(du -sh "$dest" 2>/dev/null | cut -f1)）"
+    echo "✓ 完整备份完成：$dest（共 $(timeout 60 du -sh "$dest" 2>/dev/null | cut -f1)）"
     echo '  建议再拷一份到电脑/移动硬盘，手机丢了备份才不跟着丢。'
   else
     echo "⚠ 备份有失败项（见上），已生成部分保留在 $dest；清空间后重跑「完整备份」。"
@@ -22071,12 +22145,12 @@ _yomu_addon_state() {
     if _yomu_has termux-restore; then
       termux-restore "$src/prefix-backup.tar.gz" || rc=1
     else
-      tar -xzf "$src/prefix-backup.tar.gz" -C "$(dirname "${PREFIX:-/data/data/com.termux/files/usr}")" || rc=1
+      timeout 1800 tar -xzf "$src/prefix-backup.tar.gz" -C "$(dirname "${PREFIX:-/data/data/com.termux/files/usr}")" || rc=1
     fi
   fi
   if [ -f "$src/home-backup.tar.gz" ]; then
     echo '✦ [2/2] 恢复 HOME……'
-    tar -xzf "$src/home-backup.tar.gz" -C "$(dirname "$HOME")" || rc=1
+    timeout 1800 tar -xzf "$src/home-backup.tar.gz" -C "$(dirname "$HOME")" || rc=1
   fi
   _yomu_has termux-wake-unlock && termux-wake-unlock
   if [ "$rc" -eq 0 ]; then
@@ -22229,13 +22303,13 @@ SSH体检() {
   echo '🪐🎀 空间监控（大目录排行 + 清理建议，只看不删）'
   timeout 3 df -h "$HOME" 2>/dev/null || stat -f "$HOME" 2>/dev/null
   echo '— HOME 一级大目录排行（包多/文件多时需等一会儿）—'
-  du -sh "$HOME"/*(N) "$HOME"/.cache "$HOME"/.local "$HOME"/.config 2>/dev/null | sort -rh | head -n 15
+  timeout 120 du -sh "$HOME"/*(N) "$HOME"/.cache "$HOME"/.local "$HOME"/.config 2>/dev/null | sort -rh | head -n 15
   echo '— 常见大户 —'
   local d
   for d in "$HOME/.cache" "${PREFIX:-/data/data/com.termux/files/usr}/var/cache/apt" \
            "$HOME/.local/share/proot-distro" "$HOME/yomu-backups" \
            "$HOME/.config/yomu-termux/ota-backup" "$HOME"/.yomu-termux-backup-*(N); do
-    [ -e "$d" ] && printf '  %s\t%s\n' "$(du -sh "$d" 2>/dev/null | cut -f1)" "$d"
+    [ -e "$d" ] && printf '  %s\t%s\n' "$(timeout 30 du -sh "$d" 2>/dev/null | cut -f1)" "$d"
   done
   _yomu_cat <<'建议'
 — 清理建议（按收益排序，都需你确认，绝不自动删）—
@@ -22282,7 +22356,7 @@ SSH体检() {
   {
     echo "导出时间：$(date '+%F %T')"
     echo "星云终端版本：$(_yomu_current_version 2>/dev/null || echo '?')"
-    echo "设备：$(getprop ro.product.model 2>/dev/null || echo '未知') / Android $(getprop ro.build.version.release 2>/dev/null || echo '?')"
+    echo "设备：$(timeout 1 getprop ro.product.model 2>/dev/null || echo '未知') / Android $(timeout 1 getprop ro.build.version.release 2>/dev/null || echo '?')"
     echo '— 空间 —'; timeout 3 df -h "$HOME" 2>/dev/null || stat -f "$HOME" 2>/dev/null
     echo '— 软件包数量 —'; dpkg -l 2>/dev/null | grep -c '^ii' || echo '未知'
     echo '— 当前源 —'; _yomu_cat "${PREFIX:-/data/data/com.termux/files/usr}/etc/apt/sources.list" 2>/dev/null
@@ -22332,7 +22406,7 @@ SSH体检() {
       && _yomu_line ✓ "~/.config/yomu-termux 权限已修复：$cfgp → 700"
   fi
   local ww
-  ww="$(find "$HOME" -maxdepth 2 -perm -o+w -type f 2>/dev/null | head -n 10)"
+  ww="$(timeout 15 find "$HOME" -maxdepth 2 -perm -o+w -type f 2>/dev/null | head -n 10)"
   if [ -n "$ww" ]; then
     _yomu_line ⚠ "发现其他用户可写文件（HOME 浅层抽查）：$(printf '%s' "$ww" | tr '\n' ' ')" '逐个确认后 chmod o-w <文件>'
   else
@@ -22468,12 +22542,12 @@ OTA更新|fn|OTA更新
   [ -n "$f" ] && [ -f "$f" ] || { echo '用法：解压 <压缩包> [目标目录]（支持 tar.gz/tgz/tar.xz/tar.bz2/tar.zst/zip/7z/gz/xz）'; return 1; }
   mkdir -p "$dest" || return 1
   case "$f" in
-    *.tar.gz|*.tgz) tar -xzf "$f" -C "$dest" ;;
-    *.tar.xz) tar -xJf "$f" -C "$dest" ;;
-    *.tar.bz2) tar -xjf "$f" -C "$dest" ;;
-    *.tar.zst) if _yomu_has unzstd; then unzstd -c "$f" | tar -xf - -C "$dest"; else echo '✗ 缺 zstd：pkg install -y zstd'; return 1; fi ;;
+    *.tar.gz|*.tgz) timeout 900 tar -xzf "$f" -C "$dest" ;;
+    *.tar.xz) timeout 900 tar -xJf "$f" -C "$dest" ;;
+    *.tar.bz2) timeout 900 tar -xjf "$f" -C "$dest" ;;
+    *.tar.zst) if _yomu_has unzstd; then timeout 900 unzstd -c "$f" | timeout 900 tar -xf - -C "$dest"; else echo '✗ 缺 zstd：pkg install -y zstd'; return 1; fi ;;
     *.tar) tar -xf "$f" -C "$dest" ;;
-    *.zip) if _yomu_has unzip; then unzip -o "$f" -d "$dest"; else echo '✗ 缺 unzip：pkg install -y unzip'; return 1; fi ;;
+    *.zip) if _yomu_has unzip; then timeout 900 unzip -o "$f" -d "$dest"; else echo '✗ 缺 unzip：pkg install -y unzip'; return 1; fi ;;
     *.7z) if _yomu_has 7z; then 7z x -o"$dest" "$f"; else echo '✗ 缺 7z：pkg install -y p7zip'; return 1; fi ;;
     *.gz) gzip -dkc "$f" > "$dest/$(basename "${f%.gz}")" ;;
     *.xz) xz -dkc "$f" > "$dest/$(basename "${f%.xz}")" ;;
@@ -24074,7 +24148,7 @@ AI中心() {
   [ -d "$src" ] || { echo "✗ 相册目录不存在：$src（先运行 存储授权）"; return 1; }
   mkdir -p "$dst"
   echo "🪐🎀 相册增量备份：$src → $dst（只增不删，本地优先）"
-  if _yomu_has rsync; then rsync -av --ignore-existing "$src"/ "$dst"/ | tail -5
+  if _yomu_has rsync; then timeout 1800 rsync -av --ignore-existing "$src"/ "$dst"/ | tail -5
   else cp -rn "$src"/. "$dst"/ 2>/dev/null; echo '✓ 增量复制完成（rsync 未装，用 cp 兜底）'; fi
   echo "✓ 完成。异地同步再用 同步文件；Immich 诚实边界见 相册云说明"
 }
@@ -24424,11 +24498,12 @@ if [[ -o interactive && -z "${YOMU_TERMUX_BANNER_SHOWN:-}" ]]; then
   _yomu_ota_auto_check
 fi
 EOF
-if command -v zsh >/dev/null 2>&1 && ! zsh -n "$HOME/.zshrc" 2>/dev/null; then
-  warn_msg "新 .zshrc 语法校验未通过，自动回滚安装前备份，避免终端开不了。"
-  [ -f "$backup_dir/.zshrc" ] && cp -a "$backup_dir/.zshrc" "$HOME/.zshrc"
-  record_failure "配置" ".zshrc" "写后语法校验失败，已回滚旧版" "重跑安装器或 OTA更新"
+if command -v zsh >/dev/null 2>&1 && ! timeout 30 zsh -n "$HOME/.zshrc.yomu-tmp" 2>/dev/null; then
+  warn_msg "新 .zshrc 语法校验未通过，保留旧版不覆盖，避免终端开不了。"
+  rm -f "$HOME/.zshrc.yomu-tmp"
+  record_failure "配置" ".zshrc" "写前语法校验失败，已保留旧版" "重跑安装器或 OTA更新"
 else
+  mv "$HOME/.zshrc.yomu-tmp" "$HOME/.zshrc"
   ok_msg "简体中文环境、中文命令、历史建议、语法高亮、仪式开场已写入（.zshrc 语法校验通过）"
 fi
 
@@ -24651,7 +24726,7 @@ if ! grep -q 'Yōmu 非交互 PATH' "$HOME/.zshenv" 2>/dev/null; then
   } >> "$HOME/.zshenv"
 fi
 # 自检：干净非交互环境验证中文命令可调用（模拟/真机同口径）
-if env -i HOME="$HOME" PATH="/data/data/com.termux/files/usr/bin:/usr/bin:/bin" zsh -c 'command -v 补回组件 >/dev/null && command -v 查看失败清单 >/dev/null' 2>/dev/null; then
+if timeout 15 env -i HOME="$HOME" PATH="/data/data/com.termux/files/usr/bin:/usr/bin:/bin" zsh -c 'command -v 补回组件 >/dev/null && command -v 查看失败清单 >/dev/null' 2>/dev/null; then
   ok_msg "非交互自检通过：exec zsh -c 可直接调用补回组件/查看失败清单（.zshenv PATH 生效）"
 else
   warn_msg "非交互自检未通过：请完全退出 Termux 重开后用中文命令；或手动 export PATH=\$HOME/.local/bin:\$PATH"
@@ -24797,13 +24872,13 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
-  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+  if ! timeout -k 10 900 tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
        --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
        -xf "$cache" -C "$dest" 2>"$log_file"; then
     # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
     if command -v proot >/dev/null 2>&1; then
       rm -rf "$dest"; mkdir -p "$dest"
-      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+      timeout -k 10 900 proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
         --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
     else
       rm -f "$pairs" "$excludes"; return 1
@@ -24818,9 +24893,11 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
       [ -n "$name" ] || continue
       rel_name="$(_yomu_strip_rel "$name" "$strip")"
       rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      case "$rel_name" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
+      case "$rel_target" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
       if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
         mkdir -p "$dest/$(dirname "$rel_name")"
-        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+        timeout 60 cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
       else
         printf '%s|%s\n' "$name" "$target" >> "$rest"
       fi
@@ -24848,11 +24925,12 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
-    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+    timeout -k 10 1800 aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
     timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
-  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+  if ! printf '%s  %s
+' "$sha" "$cache" | timeout 180 sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
     rm -f "$cache"; return 1
   fi
@@ -24885,11 +24963,11 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   else
     echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
     if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-      command cat "$log_file"; rm -f "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
       echo "✓ $label 已从官方源安装。"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
   fi
@@ -24897,12 +24975,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
   if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
        timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-    command cat "$log_file"; rm -f "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
     rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
     echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
-  command cat "$log_file"
+  tail -n 15 "$log_file" 2>/dev/null
   echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
   if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
@@ -24910,7 +24988,7 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
     if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
-       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
       printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
@@ -24980,18 +25058,23 @@ Acquire::Retries "1";
 Acquire::http::Pipeline-Depth "0";
 Acquire::https::Pipeline-Depth "0";
 EOF_APT_TIMEOUT
+yomu_kill_tree() {
+  local _pid="$1" _sig="${2:-TERM}" _child
+  for _child in $(pgrep -P "$_pid" 2>/dev/null); do yomu_kill_tree "$_child" "$_sig"; done
+  kill -"$_sig" "$_pid" 2>/dev/null || true
+}
 yomu_timeout() {
+  # v9.3.0：stdin /dev/null 防 SIGTTIN、递归杀树、SECONDS 计时免 date fork
   local secs="$1" label="$2"; shift 2
   echo "✦ $label（心跳守护，超时熔断 ${secs} 秒）……"
-  "$@" &
+  "$@" < /dev/null &
   local pid=$! start elapsed rc=0
-  start="$(date +%s)"
+  start="$SECONDS"
   while kill -0 "$pid" 2>/dev/null; do
-    sleep 1; elapsed=$(( $(date +%s) - start ))
+    sleep 1; elapsed=$(( SECONDS - start ))
     if [ "$elapsed" -ge "$secs" ]; then
       echo "⚠ 「$label」已等 ${elapsed} 秒达到超时上限，熔断终止并隔离处理（不是死机）。"
-      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; sleep 2
-      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      yomu_kill_tree "$pid" TERM; sleep 2; yomu_kill_tree "$pid" KILL
       wait "$pid" 2>/dev/null; return 124
     fi
     if [ "$elapsed" -gt 0 ] && [ $((elapsed % 10)) -eq 0 ]; then
@@ -25027,24 +25110,30 @@ while IFS='|' read -r status kind name reason next_step; do
       # X11 图形包需要 x11-repo 先启用
       case "$name" in
         termux-x11-nightly|xfce4|tigervnc|browsh|termusic|firefox|chromium|libreoffice|lxqt|mate|cinnamon|fluxbox|openbox|i3|sway|dosbox|dosbox-x|code-oss|plasma|wine-stable|qemu-system-x86-64)
-          yomu_timeout 600 '启用 x11-repo' pkg install -y "${apt_opts[@]}" x11-repo >/dev/null 2>&1 || true
-          yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
+          if [ "${_repair_x11_done:-0}" -eq 0 ]; then _repair_x11_done=1
+            yomu_timeout 600 '启用 x11-repo' pkg install -y "${apt_opts[@]}" x11-repo >/dev/null 2>&1 || true
+            yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
+          fi
           ;;
       esac
       # v8.2.1：dnsmasq 等只在 root-repo，主源换镜像永远 locate 不到，先启用 root 源
       case "$name" in
         dnsmasq|btop|tcpdump|tshark)
-          echo "✦ $name 在 root-repo（不在主源），启用 root-repo 并指向清华 root 源……"
-          yomu_timeout 600 '启用 root-repo' pkg install -y "${apt_opts[@]}" root-repo >/dev/null 2>&1 || true
-          mkdir -p "$PREFIX/etc/apt/sources.list.d"
-          printf '# Yōmu 补回 root 源\ndeb https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root root stable\n' > "$PREFIX/etc/apt/sources.list.d/root.list"
-          yomu_timeout 90 '等待 root 源索引' pkg update -y >/dev/null 2>&1 || true
+          if [ "${_repair_root_done:-0}" -eq 0 ]; then _repair_root_done=1
+            echo "✦ $name 在 root-repo（不在主源），启用 root-repo 并指向清华 root 源……"
+            yomu_timeout 600 '启用 root-repo' pkg install -y "${apt_opts[@]}" root-repo >/dev/null 2>&1 || true
+            mkdir -p "$PREFIX/etc/apt/sources.list.d"
+            printf '# Yōmu 补回 root 源\ndeb https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-root root stable\n' > "$PREFIX/etc/apt/sources.list.d/root.list"
+            yomu_timeout 90 '等待 root 源索引' pkg update -y >/dev/null 2>&1 || true
+          fi
           ;;
       esac
       case "$name" in
         ppsspp|scummvm|retroarch|mesa-zink|virglrenderer-android|winetricks|boxedwine|code-server|python-polars)
-          yomu_timeout 600 '启用 tur-repo' pkg install -y "${apt_opts[@]}" tur-repo >/dev/null 2>&1 || true
-          yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
+          if [ "${_repair_tur_done:-0}" -eq 0 ]; then _repair_tur_done=1
+            yomu_timeout 600 '启用 tur-repo' pkg install -y "${apt_opts[@]}" tur-repo >/dev/null 2>&1 || true
+            yomu_timeout 90 '等待软件源索引' pkg update -y >/dev/null 2>&1 || true
+          fi
           ;;
       esac
       # v8.0.1：单包补回自动换源轮换（清华/中科大/北外/官方），根治单镜像同步滞后 404
@@ -25059,21 +25148,21 @@ while IFS='|' read -r status kind name reason next_step; do
         echo "✦ $name 尝试软件源：$mirror_name（90 秒超时自动换源）"
         yomu_timeout 90 "等待 $mirror_name 索引" pkg update -y > "$repair_log" 2>&1 || { echo "⚠ $mirror_name 更新失败/超时熔断，换下一源：$(tail -n 1 "$repair_log" | cut -c1-160)"; continue; }
         if yomu_timeout 900 "补回安装 $name" pkg install -y "${apt_opts[@]}" "$name" > "$repair_log" 2>&1; then
-          command cat "$repair_log"; ok=1; echo "✓ $name 已从 $mirror_name 补回，后续沿用该源。"; break
+          tail -n 15 "$repair_log" 2>/dev/null; ok=1; echo "✓ $name 已从 $mirror_name 补回，后续沿用该源。"; break
         fi
-        command cat "$repair_log"
+        tail -n 15 "$repair_log" 2>/dev/null
         echo "⚠ $name 在 $mirror_name 失败（报错尾行：$(tail -n 2 "$repair_log" | tr '\n|' '  ' | cut -c1-500)），换下一源……"
       done
       rm -f "$repair_log"
       ;;
     模块)
       case "$name" in
-        安装图形外层) bash "$HOME/.config/yomu-termux/安装图形外层.sh" && ok=1 ;;
-        Debian|Debian简体中文locale) bash "$HOME/.config/yomu-termux/安装Debian简体中文.sh" && ok=1 ;;
-        安装TUR层) bash "$HOME/.config/yomu-termux/安装TUR层.sh" && ok=1 ;;
-        安装酒馆) bash "$HOME/.config/yomu-termux/安装酒馆.sh" && ok=1 ;;
-        Alpine) bash "$HOME/.config/yomu-termux/安装发行版.sh" alpine && ok=1 ;;
-        编程代理aider) bash "$HOME/.config/yomu-termux/安装编程代理.sh" --aider-only && ok=1 ;;
+        安装图形外层) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装图形外层.sh" && ok=1 ;;
+        Debian|Debian简体中文locale) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装Debian简体中文.sh" && ok=1 ;;
+        安装TUR层) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装TUR层.sh" && ok=1 ;;
+        安装酒馆) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装酒馆.sh" && ok=1 ;;
+        Alpine) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装发行版.sh" alpine && ok=1 ;;
+        编程代理aider) timeout -k 10 1800 bash "$HOME/.config/yomu-termux/安装编程代理.sh" --aider-only && ok=1 ;;
         *) echo "⚠ 模块 $name 需按下一步手动处理：$next_step" ;;
       esac
       ;;
@@ -25094,6 +25183,8 @@ while IFS='|' read -r status kind name reason next_step; do
 done < "$sorted_file"
 rm -f "$sorted_file"
 cp "$failure_file" "$failure_file.bak-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+# v9.3.0：清单备份只留最近 3 份（旧版无限累积）
+ls -t "$failure_file".bak-* 2>/dev/null | tail -n +4 | while IFS= read -r _old_bak; do rm -f "$_old_bak"; done
 mv "$tmp_file" "$failure_file"
 echo "🎀 补回完成：成功 $repaired 项，仍剩余 $remaining 项。"
 if [ "$remaining" -gt 0 ]; then
@@ -25204,13 +25295,13 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
   timeout 120 tar -tvf "$cache" 2>/dev/null | sed -n 's/^h[^ ]*  *[^ ]*  *[0-9][0-9]*  *[0-9-]*  *[0-9:]* *\(.*\) link to \(.*\)$/\1|\2/p' > "$pairs" || true
   cut -d'|' -f1 "$pairs" > "$excludes" 2>/dev/null || true
   rm -rf "$dest"; mkdir -p "$dest"
-  if ! tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+  if ! timeout -k 10 900 tar --hard-dereference --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
        --exclude-from="$excludes" --delay-directory-restore --no-same-owner \
        -xf "$cache" -C "$dest" 2>"$log_file"; then
     # 兜底：proot --link2symlink 内解包，硬链接自动转符号链接
     if command -v proot >/dev/null 2>&1; then
       rm -rf "$dest"; mkdir -p "$dest"
-      proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
+      timeout -k 10 900 proot --link2symlink -0 tar --strip-components="$strip" --exclude='./dev/*' --exclude='dev/*' \
         --delay-directory-restore --no-same-owner -xf "$cache" -C "$dest" 2>>"$log_file" || { rm -f "$pairs" "$excludes"; return 1; }
     else
       rm -f "$pairs" "$excludes"; return 1
@@ -25225,9 +25316,11 @@ _yomu_extract_rootfs() { # $1=缓存包 $2=dest $3=strip $4=日志
       [ -n "$name" ] || continue
       rel_name="$(_yomu_strip_rel "$name" "$strip")"
       rel_target="$(_yomu_strip_rel "$target" "$strip")"
+      case "$rel_name" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
+      case "$rel_target" in ../*|*/../*|/*) printf '%s|%s\n' "$name" "$target" >> "$rest"; continue ;; esac
       if [ -n "$rel_name" ] && [ -e "$dest/$rel_target" ]; then
         mkdir -p "$dest/$(dirname "$rel_name")"
-        cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
+        timeout 60 cp -L "$dest/$rel_target" "$dest/$rel_name" 2>>"$log_file" && chmod --reference="$dest/$rel_target" "$dest/$rel_name" 2>/dev/null; [ -e "$dest/$rel_name" ] && progress=1 || printf '%s|%s\n' "$name" "$target" >> "$rest"
       else
         printf '%s|%s\n' "$name" "$target" >> "$rest"
       fi
@@ -25255,11 +25348,12 @@ _yomu_lxc_fetch() { # $1=镜像基址 $2=名称 $3=缓存文件名 $4=体积提�
   cache="$cache_dir/$cache_name"
   echo "✦ rootfs 源：$label（构建 $latest，$hint，断点续传）……" >&2
   if command -v aria2c >/dev/null 2>&1; then
-    aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
+    timeout -k 10 1800 aria2c -c -x 4 -s 4 --retry-wait=3 --max-tries=5 --connect-timeout=15 --timeout=60 --lowest-speed-limit=1K -d "$cache_dir" -o "$cache_name" "$url" >&2 || return 1
   else
     timeout 1800 curl -fL -C - --retry 5 --connect-timeout 10 --speed-limit 1024 --speed-time 30 -o "$cache" "$url" >&2 || return 1
   fi
-  if ! printf '%s  %s\n' "$sha" "$cache" | sha256sum -c - >/dev/null 2>&1; then
+  if ! printf '%s  %s
+' "$sha" "$cache" | timeout 180 sha256sum -c - >/dev/null 2>&1; then
     echo "✗ $label rootfs SHA-256 校验不符，删除坏文件换下一源。" >&2
     rm -f "$cache"; return 1
   fi
@@ -25292,11 +25386,11 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   else
     echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
     if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-      command cat "$log_file"; rm -f "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
       echo "✓ $label 已从官方源安装。"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
   fi
@@ -25304,12 +25398,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
   if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
        timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-    command cat "$log_file"; rm -f "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
     rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
     echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
-  command cat "$log_file"
+  tail -n 15 "$log_file" 2>/dev/null
   echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
   if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
@@ -25317,7 +25411,7 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
     if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
-       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
       printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
@@ -25429,7 +25523,7 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   echo '🎀 先安装 nodejs（酒馆需要 Node.js 20+）……'
   timeout -k 10 900 pkg install -y nodejs || { echo '✗ nodejs 安装失败。'; exit 1; }
 fi
-node_major="$(node -v 2>/dev/null | sed 's/^v//; s/\..*//')"
+node_major="$(timeout 5 node -v 2>/dev/null | sed 's/^v//; s/\..*//')"
 case "$node_major" in ''|*[!0-9]*) node_major=0 ;; esac
 if [ "$node_major" -lt 20 ]; then
   echo "✗ Node.js 版本过低（需要 20+，当前 $(node -v 2>/dev/null)），先 pkg upgrade nodejs。"
@@ -25588,11 +25682,11 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   else
     echo "⚠ 下载阶段：大陆 lxc 镜像均失败，兜底 proot-distro 官方 GitHub 直连 $label（大陆可能不通）……" >&2
     if timeout -k 10 900 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-      command cat "$log_file"; rm -f "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
       echo "✓ $label 已从官方源安装。"
       return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ $label 下载阶段全失败（清华/南大 lxc + 官方 GitHub）。报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     rm -f "$log_file"; return 1
   fi
@@ -25600,12 +25694,12 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
   # 先试 proot-distro 本地包注册；其解包若撞硬链接失败，落手动两遍法
   if PD_OVERRIDE_TARBALL_URL="file://$cache" PD_OVERRIDE_TARBALL_SHA256="$cache_sha" PD_OVERRIDE_TARBALL_STRIP_OPT=0 \
        timeout -k 10 600 proot-distro install "$alias_name" >"$log_file" 2>&1 && [ -e "$dest/$key_file" ]; then
-    command cat "$log_file"; rm -f "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"
     rm -f "$HOME/.config/yomu-termux/$alias_name-manual-login"
     echo "✓ $label 已从 $src_label 安装（proot-distro 注册）。"
     return 0
   fi
-  command cat "$log_file"
+  tail -n 15 "$log_file" 2>/dev/null
   echo "⚠ proot-distro 本地包未成功，手动无硬链接解包兜底（已校验 SHA-256）……"
   if _yomu_extract_rootfs "$cache" "$dest" 0 "$log_file"; then
     rm -f "$dest/etc/resolv.conf"
@@ -25613,7 +25707,7 @@ _yomu_install_lxc_distro() { # $1=别名 $2=显示名 $3=lxc相对路径 $4=缓�
     mkdir -p "$dest/root" "$dest/tmp"; chmod 1777 "$dest/tmp" 2>/dev/null || true
     # 完整性验证：关键文件 + proot 直登 uname/id
     if [ -e "$dest/bin/sh" ] && [ -e "$dest/$key_file" ] \
-       && HOME=/root proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
+       && HOME=/root timeout -k 5 60 proot --link2symlink -0 -r "$dest" -b /dev -b /proc -b /sys -w /root "$shell_path" -lc 'echo "yomu-distro-ok $(uname -m) $(id -u)"' >>"$log_file" 2>&1 \
        && grep -q 'yomu-distro-ok' "$log_file"; then
       mkdir -p "$HOME/.config/yomu-termux"
       printf 'manual\n' > "$HOME/.config/yomu-termux/$alias_name-manual-login"
@@ -25633,9 +25727,9 @@ install_aider() {
   if [ "$py_minor" -lt 13 ] 2>/dev/null; then
     if YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider" python3 -m pip install --timeout 30 --retries 2 --upgrade aider-chat \
        || YOMU_TIMEOUT_SEC=900 run_with_ritual "$log_file" "pip 安装 aider（中科大源）" python3 -m pip install --timeout 30 --retries 2 --upgrade -i https://mirrors.ustc.edu.cn/pypi/simple aider-chat; then
-      command cat "$log_file"; rm -f "$log_file"; return 0
+      tail -n 15 "$log_file" 2>/dev/null; rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     echo "✗ aider pip 安装失败（报错尾行：$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)）"
     rm -f "$log_file"; return 1
   fi
@@ -25655,7 +25749,7 @@ install_aider() {
       uv tool install --force --python /usr/bin/python3 aider-chat || UV_DEFAULT_INDEX=https://mirrors.ustc.edu.cn/pypi/simple uv tool install --force --python /usr/bin/python3 aider-chat
       "$HOME/.local/bin/aider" --version
     '; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
         'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/alpine"' \
@@ -25665,7 +25759,7 @@ install_aider() {
       echo "✓ aider 已隔离安装（路径一 Alpine Python 3.12 + uv），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     alpine_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     echo "⚠ 路径一 Alpine 失败（尾行：$alpine_tail），试路径三……"
   else
@@ -25687,7 +25781,7 @@ install_aider() {
         || { unset UV_PYTHON_INSTALL_MIRROR; "$HOME/.aider-venv/bin/uv" tool install --force --python 3.12 aider-chat; }
       "$HOME/.local/bin/aider" --version
     ' > "$log_file" 2>&1; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       mkdir -p "$HOME/.local/bin"
       printf '%s\n' '#!/data/data/com.termux/files/usr/bin/bash' \
         'dest="${PREFIX:-/data/data/com.termux/files/usr}/var/lib/proot-distro/installed-rootfs/debian"' \
@@ -25697,7 +25791,7 @@ install_aider() {
       echo "✓ aider 已隔离安装（路径二 Debian + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     debian_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
     echo "⚠ 路径二失败（尾行：$debian_tail），试下一路径……"
   else
@@ -25712,11 +25806,11 @@ install_aider() {
   if command -v uv >/dev/null 2>&1; then
     if UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple uv tool install --force --python 3.12 aider-chat > "$log_file" 2>&1 \
        && "$HOME/.local/bin/aider" --version >> "$log_file" 2>&1; then
-      command cat "$log_file"
+      tail -n 15 "$log_file" 2>/dev/null
       echo "✓ aider 已隔离安装（路径三原生 uv + Python 3.12），命令 aider 可用。"
       rm -f "$log_file"; return 0
     fi
-    command cat "$log_file"
+    tail -n 15 "$log_file" 2>/dev/null
     native_tail="$(tail -n 5 "$log_file" | tr '\n|' '  ' | cut -c1-500)"
   else
     native_tail='原生 uv 安装失败'
@@ -25892,12 +25986,41 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：v9.2.1 备份与更新源彻查版主安装器（完整包含 v9.2.0，版本 9.2.1）
+- `yomu-termux-install.sh`：v9.3.0 全安装器彻查版主安装器（完整包含 v9.2.1，版本 9.3.0）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v9.3.0 全安装器彻查版（同类缺陷全量排查）
+- 序言/备份/选源/包组/配置/首页/待机/OTA/失败清单/终幕逐段审计：
+  日志全量 cat 41 处改尾行 15；离线模式补总闸（发行版/酒馆/aider/
+  插件/字体/代理离线跳过记清单，旧版仍长时间试网络）；换源最多试
+  2 个可达源总预算 120 秒；包组逐包重试总预算 1800 秒；全量升级
+  先查待升级数再决定修复（旧版无条件 dpkg 修复+fix-broken 白等）。
+- 子进程风暴：列数缓存预热（旧版子 shell 缓存丢失每帧 stty+awk）、
+  负载读 /proc 内建、仪表盘/看门狗免 date fork、compinit 24 小时
+  缓存快路径。仪表盘窄屏短行（40 列不折行）。看门狗识别失效
+  owner 锁。stage-state 与 logs 目录轮转（旧版无限膨胀）。
+- 配置原子写入：.zshrc 先写临时文件校验通过才覆盖（中断不截断）；
+  字体原子替换；中断保留诊断日志（旧版 cleanup 删日志）；临时文件
+  删除路径守卫；失败汇总只显示前 50 项。
+- 内嵌层同类修复：zshrc/补回组件的超时助手 stdin 接 /dev/null 防
+  SIGTTIN、递归杀进程树防孤儿；补回 repo 启用只做一次、模块脚本
+  加超时、清单备份留 3 份；rootfs 解包加超时与路径穿越守卫；
+  aria2/sha256/proot 验证加超时；chafa/getprop/du/find/pip/OTA
+  校验/待机 API/解压/rsync 全加超时；OTA 版本兜底更新、自动检查
+  加锁防重复。40 列模拟：仪表盘短行、心跳单行、stdin 不挂、
+  孤儿进程已杀、日志尾行。
+- Full-installer deep audit: log tail everywhere (41 sites), offline
+  gate for distro/tavern/aider/plugins/font/agents, mirror-switch
+  budget, per-group retry budget, skip redundant dpkg repair,
+  fork-free heartbeat/dashboard, narrow dashboard, watchdog stale
+  owner, log rotation, atomic .zshrc/font writes, stdin /dev/null +
+  recursive kill in embedded helpers, timeouts across chafa/getprop/
+  du/find/pip/OTA/standby/extract/rsync, rootfs traversal guard.
+  Verified at 40 columns.
 
 ## v9.2.1 备份与更新源彻查版（防挂起 · 杀进程树 · 日志尾行）
 - 逐行彻查备份与更新源：后台命令 stdin 接 /dev/null（读 tty 被 SIGTTIN
@@ -26523,7 +26646,9 @@ section "安装汇总"
 printf "${cyan}成功：%s 项 · 失败：%s 项 · 跳过：%s 项${reset}\n" "$success_count" "$failure_count" "$skip_count"
 if [ "$failure_count" -gt 0 ] || [ "$skip_count" -gt 0 ]; then
   printf "${gold}失败/跳过清单：%s${reset}\n" "$failure_file"
-  grep -E '^(失败|跳过)\|' "$failure_file" || true
+  grep -E '^(失败|跳过)\|' "$failure_file" | head -n 50 || true
+  _fail_total="$(grep -cE '^(失败|跳过)\|' "$failure_file" 2>/dev/null || echo 0)"
+  [ "${_fail_total:-0}" -gt 50 ] && printf "（清单共 %s 项，仅显示前 50，完整见清单文件）\n" "$_fail_total"
   printf "下一步：清出空间/检查网络后输入 ${gold}补回组件${reset}（英文 yomu-repair）逐个重试；查看清单输入 ${gold}查看失败清单${reset}。\n"
 else
   printf "${cyan}全部组件安装成功，无失败、无跳过。${reset}\n"

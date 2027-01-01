@@ -1,10 +1,10 @@
 {
-  "version": "9.2.1",
+  "version": "9.3.0",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "4973fd1a2a19ebc58c3a0d8d9f069610d3447b27364eebe4b10060866d43462d",
-  "size": 1846314,
-  "changelog_zh": "v9.2.1 备份与更新源彻查版：逐行审计两阶段。后台命令 stdin 接 /dev/null 根治读 tty 被 SIGTTIN 挂起；超时递归杀全部后代，孤儿 apt 不再占 dpkg 锁致换源连环失败；日志只回显尾部 15 行不再全量刷屏；ok/warn/fail 引号错配修复；心跳免 fork、列数缓存。备份总时限 120 秒、单文件 5 秒、失败计数诚实汇总、补 .zshenv/首页模块、轮转不用 ls。选源探 InRelease 小文件每源 3 秒、有可达不试不可达、总预算 240 秒、选源后不重复更新索引。40 列模拟备份单行、stdin 不挂、孤儿进程已杀。老版本直跳。",
-  "changelog_en": "v9.2.1 Backup & Mirror Deep Audit: stdin /dev/null fixes SIGTTIN hang; recursive process-tree kill stops orphan apt holding the dpkg lock; log tail only instead of full dump; quote-mismatch fix; fork-free heartbeat. Backup 120s deadline, 5s per file, honest failure count. Mirror probing via small InRelease, 3s each, skip unreachable when reachable exist, 240s budget, no redundant index update. Verified at 40 columns.",
+  "sha256": "52bc4ec86782d6f7eb2f74abb982f8b67fa2a289d79af29d0a55794a960d3f38",
+  "size": 1856350,
+  "changelog_zh": "v9.3.0 全安装器彻查版：序言/备份/选源/包组/配置/首页/待机/OTA/失败清单/终幕逐段审计，同类缺陷全量修复。日志全量 cat 41 处改尾行；离线总闸补齐发行版/酒馆/aider/插件/字体/代理；换源最多 2 个可达源 120 秒预算；包组逐包 1800 秒总闸；全量升级先查待升级再修复。心跳/仪表盘免 fork 子进程风暴、窄屏短行、看门狗失效锁识别、日志轮转。.zshrc/字体原子写入，中断保留诊断日志。内嵌 zshrc/补回组件超时助手 stdin /dev/null 防挂起+递归杀进程树；rootfs 解包超时与路径穿越守卫；chafa/getprop/du/find/pip/OTA/待机/解压/rsync 全加超时；compinit 缓存快路径。40 列模拟通过。老版本直跳。",
+  "changelog_en": "v9.3.0 Full Installer Deep Audit: every stage audited, same-class defects fixed everywhere. Log tail at 41 sites; offline gate for distro/tavern/aider/plugins/font/agents; mirror-switch and per-group retry budgets; skip redundant dpkg repair; fork-free heartbeat/dashboard, narrow-screen dashboard, stale watchdog owner, log rotation; atomic .zshrc/font writes; stdin /dev/null + recursive kill in embedded helpers; rootfs traversal guard; timeouts across chafa/getprop/du/find/pip/OTA/standby/extract/rsync; compinit cache. Verified at 40 columns. Direct upgrade from old versions.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T10:45:00+08:00"
+  "published_at": "2027-01-01T10:50:00+08:00"
 }

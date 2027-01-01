@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.2.1 备份与更新源彻查版 / Backup & Mirror Deep Audit · Latest
+## v9.3.0 全安装器彻查版 / Full Installer Deep Audit · Latest
+
+全安装器逐段审计同类缺陷全量修复：日志尾行 41 处、离线总闸、换源/逐包预算、全量升级免白等修复、心跳仪表盘免 fork、窄屏短行、日志轮转、.zshrc 原子写入、内嵌助手 stdin /dev/null+递归杀树、rootfs 路径穿越守卫、全域超时。Full-installer deep audit: log tail everywhere, offline gate, retry budgets, fork-free heartbeat, atomic config writes, stdin/kill-tree fixes in embedded helpers, traversal guard, timeouts everywhere. Verified at 40 columns.
+
+## v9.2.1 备份与更新源彻查版 / Backup & Mirror Deep Audit
 
 逐行彻查备份与更新源：stdin /dev/null 防 SIGTTIN 挂起、超时递归杀进程树防孤儿 apt 占锁、日志只回显尾行、引号错配修复、心跳免 fork；备份 120 秒总时限诚实计数；选源探 InRelease、有可达不试不可达、总预算 240 秒、不重复更新索引。Deep audit of backup and mirror stages: no tty hang, no orphan apt lock, log tail only, 120s backup deadline, 240s mirror budget.
 
