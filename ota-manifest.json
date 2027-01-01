@@ -1,10 +1,10 @@
 {
-  "version": "9.0.1",
+  "version": "9.0.2",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "4692f244148c4dcd9c1c176ffeb075649689b2c47c0338cd5fd60b798bc27e27",
-  "size": 1819139,
-  "changelog_zh": "v9.0.1 防卡死版：根治真机 v9.0.0 卡在仪式序言后——仪表盘裸 df 无超时、储存层挂起即无限等待。df 强制 2 秒超时+文件缓存、读不到显示未知不假报；开场动画短超时轮询+总时长封顶 12 秒、任意键跳过；序言后立即显示进度百分比与剩余储存和心跳；安装全程每阶段心跳、命令默认 1800 秒熔断自动跳过继续；Ctrl+C 安全中断幂等续跑。发布前全量检查：阶段心跳超时/仪式动画/首页/菜单/待机/OTA/老版本直跳/慢网络挂起命令损坏配置模拟组合逐项验证。",
-  "changelog_en": "v9.0.1 Anti-Hang Release: fixes the on-device v9.0.0 freeze right after the ritual preface, caused by a bare df with no timeout in the dashboard hanging on the storage layer. df now has a hard 2s timeout plus file cache and shows unknown instead of fake values; opening animation uses short-timeout polling with a 12s total cap and any-key skip; progress percent, free storage and heartbeat show immediately after the preface; every stage heartbeats and commands fuse at 1800s by default, auto-skipping instead of hanging forever; Ctrl+C resumes idempotently. Full pre-release checks covered stage heartbeat/timeout, animation, homepage, menus, standby, OTA, old-version jump, and slow-network/hanging-command/corrupt-config simulations.",
+  "sha256": "c05dc34681cf40e5c03f2ca7a4bc744b28f95ad5893223d7ea416f04254abdf7",
+  "size": 1822629,
+  "changelog_zh": "v9.0.2 全程心跳版：根治真机 v9.0.1 备份完成 2% 后完全不动——备份后旧备份轮转删除、选源探测、pkg 等待均为静默阶段，动画心跳不可见。安装全程可见心跳每 5 秒换行刷新已用时与当前动作；备份逐文件进度、单文件 15 秒超时跳过；轮转删除心跳+120 秒熔断；选源每源限时 4 秒、整体封顶 60 秒、pkg update 45 秒熔断换源；包组/升级熔断收紧（900/600 秒）；网络全挂进入离线模式跳过包安装、继续配置阶段不整停，联网后补回组件补齐。",
+  "changelog_en": "v9.0.2 Full-Process Heartbeat Release: fixes the on-device v9.0.1 freeze after backup at 2%, where old-backup rotation, mirror probing and pkg waits were silent stages with invisible animation heartbeat. Visible heartbeat now prints every 5 seconds with elapsed time and current action; backup shows per-file progress with 15s per-file fuse; rotation deletion heartbeats with a 120s fuse; mirror probe capped at 4s per mirror and 60s overall, pkg update fuses at 45s; package/upgrade fuses tightened; if the network is fully down it enters offline mode, skips package installs and continues configuration instead of halting.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T09:25:00+08:00"
+  "published_at": "2027-01-01T09:35:00+08:00"
 }

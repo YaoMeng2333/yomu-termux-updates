@@ -6,7 +6,11 @@
 
 This is the public OTA distribution repository for the Yōmu Termux "Nebula Terminal". It contains only distribution artifacts: the installer script, the OTA manifest, and this README. No keys, tokens, or private information.
 
-## v9.0.1 防卡死版 / Anti-Hang Release · Latest
+## v9.0.2 全程心跳版 / Full-Process Heartbeat Release · Latest
+
+根治真机 v9.0.1 备份完成 2% 后完全不动：备份后轮转删除、选源探测、pkg 等待静默无可见心跳。全程可见心跳每 5 秒换行刷新已用时与当前动作；备份逐文件进度；轮转删除 120 秒熔断；选源每源 4 秒/整体 60 秒封顶、pkg update 45 秒熔断；网络全挂离线继续配置不整停。Fixes the post-backup freeze at 2%: visible heartbeat every 5s, per-file backup progress, capped mirror probing, offline-continue mode.
+
+## v9.0.1 防卡死版 / Anti-Hang Release
 
 根治真机 v9.0.0 卡在仪式序言后：仪表盘裸 df 无超时。df 硬超时+缓存、开场动画封顶、序言后立即进度心跳、全程阶段心跳与默认熔断、Ctrl+C 续跑；发布前全量检查逐项验证。Fixes the post-preface freeze: df hard timeout + cache, capped opening, immediate progress heartbeat, per-stage heartbeat and default fuse, Ctrl+C resume; full pre-release checks.
 
