@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 线描模块版 v8.4.0（完整包含 v1-v8.3.2）
+# 神楽坂妖夢 · Yōmu Termux 简体中文仪式感终端 · 线描模块版 v8.4.1（完整包含 v1-v8.4.0）
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。
 set -u
 
 # v8 OTA 版本体系：语义化版本号 + 构建日期，OTA manifest 与 version.txt 以此为准。
-YOMU_VERSION="8.4.0"
+YOMU_VERSION="8.4.1"
 YOMU_BUILD_DATE="2027-01-01"
 
 timestamp="$(date +%Y%m%d-%H%M%S)"
@@ -12,13 +12,13 @@ backup_dir="$HOME/.yomu-termux-backup-$timestamp"
 config_dir="$HOME/.config/yomu-termux"
 plugin_dir="$HOME/.local/share/yomu-termux/plugins"
 
-purple='\033[38;2;167;139;250m'
-blue='\033[38;2;96;165;250m'
-pink='\033[38;2;244;114;182m'
-cyan='\033[38;2;103;232;249m'
-gold='\033[38;2;251;191;36m'
-red='\033[38;2;248;113;113m'
-reset='\033[0m'
+purple=$'\033[38;2;167;139;250m'
+blue=$'\033[38;2;96;165;250m'
+pink=$'\033[38;2;244;114;182m'
+cyan=$'\033[38;2;103;232;249m'
+gold=$'\033[38;2;251;191;36m'
+red=$'\033[38;2;248;113;113m'
+reset=$'\033[0m'
 
 # ===== v8.1 深渊仪式引擎：全程仪式 + 刚需仪表（全部第一方原创字符画）=====
 # 星球是秩序，星云是浪漫，克苏鲁是深渊。五邪神仅取剪影意象原创绘制，零拷贝原作图。
@@ -22485,6 +22485,20 @@ for yomu_cmd in $(grep -oE '^[^ #][^ (]*\(\)' "$HOME/.zshrc" 2>/dev/null | tr -d
   yomu_bin_count=$((yomu_bin_count + 1))
 done
 ok_msg "中文命令脚本兜底已生成：~/.local/bin 共 $yomu_bin_count 个 wrapper（非交互 shell 可调用）"
+# v8.4.1 非交互 PATH 根治：exec zsh -c 只读 .zshenv 不读 .zshrc，
+# PATH 必须双写 .zshenv+.zshrc；保留用户已有 .zshenv 内容，只补 Yōmu 段。
+if ! grep -q 'Yōmu 非交互 PATH' "$HOME/.zshenv" 2>/dev/null; then
+  {
+    printf '%s\n' '# Yōmu 非交互 PATH（v8.4.1：中文命令 wrapper 兜底，勿删）'
+    printf '%s\n' 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+  } >> "$HOME/.zshenv"
+fi
+# 自检：干净非交互环境验证中文命令可调用（模拟/真机同口径）
+if env -i HOME="$HOME" PATH="/data/data/com.termux/files/usr/bin:/usr/bin:/bin" zsh -c 'command -v 补回组件 >/dev/null && command -v 查看失败清单 >/dev/null' 2>/dev/null; then
+  ok_msg "非交互自检通过：exec zsh -c 可直接调用补回组件/查看失败清单（.zshenv PATH 生效）"
+else
+  warn_msg "非交互自检未通过：请完全退出 Termux 重开后用中文命令；或手动 export PATH=\$HOME/.local/bin:\$PATH"
+fi
 mkdir -p "$HOME/.shortcuts"
 for shortcut in 刚需体检 刚需菜单 星云 深渊 五神图鉴 巨眼窥视 系统信息 中文帮助 上限菜单 游戏菜单 网络诊断 补回组件 酒馆 社区菜单 服务器菜单 待机 待机设置 全面升级 检查更新 OTA更新 OTA检查 OTA设置 完整备份 空间监控 故障自救; do
   cat > "$HOME/.shortcuts/$shortcut.sh" <<EOF_SHORTCUT
@@ -23721,12 +23735,19 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
 查不到的不写进安装器，列在物理天花板外。
 
 ## 文件与版本
-- `yomu-termux-install.sh`：线描模块版 v8.4.0 主安装器（完整包含 v8.3.2，版本 8.4.0）
+- `yomu-termux-install.sh`：线描模块版 v8.4.1 主安装器（完整包含 v8.4.0，版本 8.4.1）
 - `yomu-termux-仪式感安装.sh`：v8.2 中文名副本，内容与主文件一致
 - `ota-manifest.json`：当前版本 OTA manifest（已发布到 GitHub 公开分发仓 YaoMeng2333/yomu-termux-updates）
 - `ota-manifest.template.json`：OTA manifest 模板
 - `yomu-termux-install-v3.sh` / `-v2.sh` / `-v1.sh`：旧版原版保留副本
 - `README-上限版.md`：本说明（安装器也会写入手机 `~/.config/yomu-termux/`）
+
+## v8.4.1 非交互命令根治版
+- 懒人一键后半 command not found 根治：非交互 zsh（exec zsh -c）只读
+  .zshenv 不读 .zshrc，PATH 双写 .zshenv+.zshrc，wrapper 每次安装全量
+  生成并自检非交互可调用（补回组件/查看失败清单）。
+- 安装总结字面量 \033[0m 根治：颜色变量改真实 ESC，%s 输出不再漏转义。
+- OTA 完成提示重开后命令清单。
 
 ## v8.4.0 线描模块版（双模式拉满 + 首页模块化）
 - 审美裁决落地：真彩马赛克不如线框顺眼，主视觉默认改线描精致版——精细描线
@@ -24095,7 +24116,6 @@ v4 完整包含 v1/v2/v3，并经全层审计补全：TUR 社区层、桌面全�
   按钮（Termux 官方手势），键盘请收起；待机画面内不画固定边框。
 - 物理极限：绝对零风险只有熄屏，待机防护本质是把像素差分老化压到最低。
   建议长时间挂机优先纯黑场景/关屏，充电保持低亮。
-
 EOF_README
 ok_msg "Widget 快捷方式（~/.shortcuts/）、Boot 示例（默认不启用）、上限说明已写入"
 warn_msg "附加应用按 F-Droid 同来源口径：API/Float/Tasker/Widget 已确认在机；Boot/Styling/GUI/X11 待确认。APK 本体安装器不能替装。"
@@ -24105,7 +24125,7 @@ cat > "$config_dir/恢复旧配置.sh" <<EOF
 #!/data/data/com.termux/files/usr/bin/bash
 set -u
 backup_dir="$backup_dir"
-for file in .zshrc .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/五神图鉴.sh .shortcuts/巨眼窥视.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh .shortcuts/刚需体检.sh .shortcuts/刚需菜单.sh .shortcuts/完整备份.sh .shortcuts/空间监控.sh .shortcuts/故障自救.sh; do
+for file in .zshrc .zshenv .bashrc .tmux.conf .termux/colors.properties .termux/termux.properties .termux/font.ttf .config/starship.toml .config/fastfetch/config.jsonc .config/yomu-termux/logo.txt .config/yomu-termux/README-上限版.md .config/yomu-termux/boot-example.sh .config/yomu-termux/安装图形外层.sh .config/yomu-termux/安装Debian简体中文.sh .config/yomu-termux/启动桌面.sh .config/yomu-termux/安装失败清单.txt .config/yomu-termux/补回组件.sh .config/yomu-termux/安装Root层.sh .config/yazi/yazi.toml .config/yazi/theme.toml .config/lazygit/config.yml .config/nvim/init.lua .config/atuin/config.toml .config/zellij/config.kdl .config/mpv/mpv.conf .config/glow/glow.yml .shortcuts/星云.sh .shortcuts/深渊.sh .shortcuts/五神图鉴.sh .shortcuts/巨眼窥视.sh .shortcuts/系统信息.sh .shortcuts/中文帮助.sh .shortcuts/上限菜单.sh .shortcuts/游戏菜单.sh .shortcuts/网络诊断.sh .shortcuts/补回组件.sh .shortcuts/酒馆.sh .shortcuts/社区菜单.sh .shortcuts/服务器菜单.sh .config/yomu-termux/安装酒馆.sh .config/yomu-termux/安装我的世界服务器.sh .config/yomu-termux/安装编程代理.sh .config/yomu-termux/安装NetHunter.sh .config/yomu-termux/安装DNS去广告.sh .config/yomu-termux/安装机器人脚手架.sh .config/yomu-termux/安装TUR层.sh .config/yomu-termux/安装桌面全家桶.sh .config/yomu-termux/安装发行版.sh .config/yomu-termux/安装虚拟化层.sh .config/yomu-termux/安装AI外层.sh .config/yomu-termux/standby.conf .shortcuts/待机.sh .shortcuts/待机设置.sh .shortcuts/全面升级.sh .shortcuts/检查更新.sh .config/yomu-termux/version.txt .config/yomu-termux/ota.conf .shortcuts/OTA更新.sh .shortcuts/OTA检查.sh .shortcuts/OTA设置.sh .shortcuts/刚需体检.sh .shortcuts/刚需菜单.sh .shortcuts/完整备份.sh .shortcuts/空间监控.sh .shortcuts/故障自救.sh; do
   if [ -e "\$backup_dir/\$file" ]; then
     mkdir -p "\$HOME/\$(dirname "\$file")"
     cp -a "\$backup_dir/\$file" "\$HOME/\$file"
@@ -24145,7 +24165,7 @@ else
 fi
 
 ritual_finale
-printf "\n${pink}🎀 刚需体检版 v8.2 全程仪式完成，妖夢！${reset}\n"
+printf "\n${pink}🎀 线描模块版 v%s 全程仪式完成，妖夢！${reset}\n" "$YOMU_VERSION"
 printf "${cyan}现在完全退出 Termux，再重新打开（原地升级，不用卸载 v1/v2/v3）。${reset}\n"
 printf "检查点：toilet 渐变 YOMU 横幅、中文系统卡、双行蝴蝶结提示符。\n"
 printf "游戏菜单：${cyan}游戏菜单${reset} / yomu-games；本地 AI：${gold}下载模型${reset}（大陆镜像选档）后 ${gold}本地AI对话${reset}（模型不默认下载）\n"
@@ -24164,3 +24184,4 @@ printf "真正上限：${gold}上限菜单${reset} / yomu-ceiling；${gold}上�
 printf "上限说明：%s/README-上限版.md\n" "$config_dir"
 printf "本次安装前配置备份：%s\n" "$backup_dir"
 printf "回滚到安装前：bash %s/恢复旧配置.sh\n" "$config_dir"
+printf "${cyan}重开 Termux 后直接输入：补回组件（清失败清单）· 查看失败清单 · 首页模块 · 首页模式 线描/真彩${reset}\n"

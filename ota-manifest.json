@@ -1,10 +1,10 @@
 {
-  "version": "8.4.0",
+  "version": "8.4.1",
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
-  "sha256": "1ba947e83026b0eca670437afaeb1ca0e034f69ba9967f484b0fdd6ef5d8b985",
-  "size": 1697238,
-  "changelog_zh": "v8.4.0 线描模块版（双模式拉满+首页模块化）：审美裁决落地——真彩马赛克不如线框顺眼，主视觉默认改线描精致版（精细描线星云/巨眼/星球/蝴蝶结、蓝紫粉逐行渐变、留白呼吸），真彩色块降为可选，「首页模式 线描/真彩」切换；两种模式各自拉满，真彩主图高精重绘（1080x630 星云光晕/星球云带/蝴蝶结蕾丝/巨眼虹膜血丝/触手吸盘）、chafa 渲染升级 quad 符号集，守护五神线描剪影与真彩小图双备。首页完整模块化：主视觉/字标/问候/守护/系统卡/快捷行/提醒七模块可开关、可换样式、可调顺序，「首页模块」中文菜单管理，配置持久化升级保留。数据真实/不破版/开场动画保留，模拟四档宽度零超宽。",
-  "changelog_en": "v8.4.0 Line-Art Modular Edition (both modes maxed + modular home): aesthetic verdict landed — truecolor mosaic looked worse than line art, so the hero defaults to refined line art (fine nebula/eye/planet/bow linework, blue-purple-pink row gradients, breathing whitespace) with truecolor blocks as an option via 首页模式 线描/真彩. Both modes maxed: truecolor hero redrawn hi-res (1080x630 nebula glow, planet cloud bands, lace bow, iris veins, tentacle suckers), chafa upgraded to quad symbols, guardian line silhouettes and truecolor thumbs both included. Fully modular home: hero/wordmark/greeting/guardian/system-card/shortcuts/alerts can toggle, restyle and reorder via the 首页模块 Chinese menu, config persists across upgrades. Real data, zero wrapping, opening animation retained; four-width simulation passed.",
+  "sha256": "f773e703771315d9265b53778c4e11e8289fa9f9ddd0f2bb5bd6ee1a322607b5",
+  "size": 1698860,
+  "changelog_zh": "v8.4.1 非交互命令根治版：真机反馈懒人一键后半 command not found 根治——非交互 zsh（exec zsh -c）只读 .zshenv 不读 .zshrc，PATH 双写 .zshenv+.zshrc，中文命令 wrapper 每次安装全量生成并自检非交互可调用（补回组件/查看失败清单）；安装总结字面量 \\033[0m 根治（颜色变量改真实 ESC）；OTA 完成提示重开后命令清单。线描/真彩双模式与首页模块化保留。",
+  "changelog_en": "v8.4.1 Non-interactive Command Fix: root-caused the lazy one-liner command-not-found — non-interactive zsh (exec zsh -c) reads only .zshenv, not .zshrc, so PATH is now written to both .zshenv and .zshrc; Chinese-command wrappers regenerate fully each install with a non-interactive self-check (补回组件/查看失败清单). Fixed literal \\033[0m in the install summary (color vars now real ESC). OTA completion now lists post-restart commands. Line-art/truecolor modes and modular home retained.",
   "min_version": "8.0.0",
-  "published_at": "2027-01-01T08:34:00+08:00"
+  "published_at": "2027-01-01T08:46:00+08:00"
 }
