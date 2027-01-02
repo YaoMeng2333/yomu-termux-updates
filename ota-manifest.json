@@ -3,8 +3,8 @@
   "url": "https://raw.githubusercontent.com/YaoMeng2333/yomu-termux-updates/main/yomu-termux-install.sh",
   "sha256": "10c39b9c2342c8f471606f1049a9df107810b1f328a79cb3c029f52d8062f435",
   "size": 1913474,
-  "changelog_zh": "v11.2.0 自动滚动与长任务熔断版：真机 aider python3.12 干等510秒、界面不自动下滚根治——经 tee 管道 stdout 非 tty 时心跳曾退化为每30秒堆行，改直写 /dev/tty 单行原地刷新、清行补换行自动下滚、阶段转场先下滚；单组件默认180秒封顶熔断降级记清单（全量升级/包组豁免），aider各路径900/1800秒收紧至180秒；python3.12先apt-cache查候选15秒封顶，包不存在快速失败跳过。老版本直跳。",
-  "changelog_en": "v11.2.0 Auto-scroll & long-task budget: fixes 510s aider python3.12 wait and non-scrolling UI — heartbeat now writes directly to /dev/tty single-line in-place instead of stacking lines every 30s through tee pipes, stage transitions scroll down; per-component 180s budget cap (full upgrade/package groups exempt), aider paths tightened from 900/1800s to 180s; python3.12 candidate precheck (15s) with fast failure. Direct upgrade.",
+  "changelog_zh": "v11.2.0 更新。",
+  "changelog_en": "v11.2.0 update.",
   "min_version": "8.0.0",
   "published_at": "2027-01-01T11:45:00+08:00"
 }
